@@ -1,0 +1,5 @@
+role = "triage"
+
+[readers]
+direct = "direct.json"
+envelope = "envelope.json"
