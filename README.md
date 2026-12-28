@@ -1,5 +1,7 @@
 # Orkyna
 
+[![Licence Apache 2.0](https://img.shields.io/badge/Licence-Apache%202.0-blue.svg)](LICENSE)
+
 Orkyna illustre le triage d’un ticket à partir de deux réponses locales de formes différentes.
 Le [guide de conception de la Clean Agent Architecture (CAA)](docs/architecture/caa.md)
 explique comment isoler ce qui dépend du fournisseur. Il se lit sans installation.
@@ -73,9 +75,9 @@ et 3.12 avec les actions GitHub, puis exécute les tests hors ligne.
 ## Utiliser la commande après installation locale
 
 L’installation est facultative. Dans un environnement virtuel actif disposant
-déjà de `pip`, `setuptools>=61` et `wheel`, cette installation utilise uniquement
-le projet local. Les outils de construction sont déclarés dans
-[pyproject.toml](pyproject.toml) et ne sont pas nécessaires à l’exécution.
+déjà de `pip` et de `setuptools>=77.0.3`, cette installation utilise uniquement
+le projet local. La version minimale de `setuptools` indiquée dans
+[pyproject.toml](pyproject.toml) concerne uniquement la construction du paquet.
 
 ```sh
 python3 -m pip install --no-index --no-build-isolation --no-deps .
@@ -86,4 +88,10 @@ La commande installée et `python3 -m orkyna` appellent toutes deux
 `orkyna.cli:main`. Dans les deux cas, rester à la racine du dépôt pour accéder
 au catalogue et au projet d’exemple. La documentation n’est jamais chargée.
 
-Voir le [registre de provenance](docs/provenance.md).
+## Licence
+
+Orkyna est distribué sous [licence Apache 2.0](LICENSE) (`Apache-2.0`).
+Elle couvre le code, la documentation, les rôles, les configurations,
+les exemples et les tests du projet.
+
+Le [registre de provenance](docs/provenance.md) précise l’origine des composants.
