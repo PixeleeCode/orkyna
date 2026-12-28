@@ -58,9 +58,9 @@ class ArchitectureTests(unittest.TestCase):
         reader.read.assert_not_called()
 
 
-class CliTests(unittest.TestCase):
+class OfflineCliCase(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
+        temp = tempfile.TemporaryDirectory(prefix="orkyna test ")
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.home = self.root / "home"
@@ -117,7 +117,10 @@ class CliTests(unittest.TestCase):
         self.assertEqual(result.stdout, "")
         self.assertTrue(result.stderr.strip())
         self.assertNotIn("Traceback", result.stderr)
+        return result
 
+
+class CliTests(OfflineCliCase):
     def test_network_guard_in_both_processes(self):
         # Émettre l’événement d’audit suffit pour tester le blocage sans connexion.
         with self.assertRaisesRegex(AssertionError, "Réseau interdit"):
@@ -140,7 +143,8 @@ class CliTests(unittest.TestCase):
                 self.assertIn(reason, result.stderr)
 
     def test_core_and_use_case_run_without_adapters(self):
-        (self.root / "src/orkyna/adapters.py").unlink()
+        for module in ("adapters", "cli", "diagnostics", "policy", "project"):
+            (self.root / f"src/orkyna/{module}.py").unlink()
         result = self.python("-c", """
 from orkyna.core import Issue
 from orkyna.triage import triage

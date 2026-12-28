@@ -12,6 +12,9 @@ def deny_network(event, args):
 def check_read_only(event, args):
     if event == "open" and args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC):
         raise AssertionError("Ouverture en écriture interdite")
+    if event == "open" and os.environ.get("ORKYNA_TEST_NO_TICKET") == "1":
+        if isinstance(args[0], str) and args[0].lower().endswith(".json"):
+            raise AssertionError("Ouverture de ticket interdite")
     if event in {"os.mkdir", "os.remove", "os.rmdir", "os.rename", "os.system", "subprocess.Popen"}:
         raise AssertionError(f"Opération interdite pendant le triage ({event})")
 
