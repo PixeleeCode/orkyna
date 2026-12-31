@@ -1,0 +1,7 @@
+{
+  "version": 2,
+  "ok": true,
+  "data": [
+    {"ref":"DEMO-42","category_id":"T1","title":"Le filtre perd sa sélection"}
+  ]
+}

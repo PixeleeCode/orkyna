@@ -57,6 +57,8 @@ class Decision:
     reason: str
     checks: tuple[str, ...]
     limits: tuple[str, ...] = ("local_only", "read_only")
+    # Renseigné par le contrôle du projet pour la seule réponse autorisée.
+    relative_response: Path | None = None
 
     @property
     def allowed(self) -> bool:
@@ -72,6 +74,42 @@ class Rule:
 CENTRAL = {READ: Rule(True), WRITE: Rule(False, enforced=True)}
 
 
+def check_mandate(
+    role: Role,
+    operation: str,
+    local: Mapping[str, bool],
+    *,
+    client: str = Context.client,
+    mode: str = Context.mode,
+    mandate: str = Context.mandate,
+    effects: tuple[str, ...] = Capability.effects,
+    central: Mapping[str, Rule] = CENTRAL,
+) -> tuple[str | None, tuple[str, ...]]:
+    """Restrictions du mandat local, indépendantes de la présence des réponses."""
+    checks = ["policy"]
+    for name, allow in local.items():
+        inherited = central.get(name)
+        if allow and (inherited is None or not inherited.allow):
+            reason = "enforced_override" if inherited and inherited.enforced else "local_grant"
+            return reason, tuple(checks)
+
+    rule = central.get(operation)
+    permissions = (
+        ("client", client == "local-cli"),
+        ("central", rule.allow if rule else None),
+        ("project", local.get(operation, True)),
+        ("role", role.id == "triage" and operation in role.required + role.optional),
+        ("mode", mode == "mentor" and effects == ("read",)),
+        ("mandate", mandate == "triage" and operation == READ),
+    )
+    for origin, permission in permissions:
+        checks.append(origin)
+        if permission is not True:
+            reason = "permission_unknown" if permission is None else f"{origin}_denied"
+            return reason, tuple(checks)
+    return None, tuple(checks)
+
+
 def decide(
     context: Context,
     role: Role,
@@ -81,30 +119,17 @@ def decide(
 ) -> Decision:
     """Une permission centrale est nécessaire. Chaque autre origine peut refuser."""
     operation = capability.operation
-    checks = ["policy"]
-    for name, allow in local.items():
-        inherited = central.get(name)
-        if allow and (inherited is None or not inherited.allow):
-            reason = "enforced_override" if inherited and inherited.enforced else "local_grant"
-            return Decision(context, operation, reason, tuple(checks))
-
-    rule = central.get(operation)
-    permissions = (
-        ("client", context.client == "local-cli"),
-        ("central", rule.allow if rule else None),
-        ("project", local.get(operation, True)),
-        ("role", role.id == "triage" and operation in role.required + role.optional),
-        ("mode", context.mode == "mentor" and capability.effects == ("read",)),
-        ("mandate", context.mandate == "triage" and operation == READ),
-        ("adapter", capability.adapter == context.reader),
+    reason, checks = check_mandate(
+        role, operation, local, client=context.client, mode=context.mode,
+        mandate=context.mandate, effects=capability.effects, central=central,
     )
-    for origin, permission in permissions:
-        checks.append(origin)
-        if permission is not True:
-            reason = "permission_unknown" if permission is None else f"{origin}_denied"
-            return Decision(context, operation, reason, tuple(checks))
+    if reason:
+        return Decision(context, operation, reason, checks)
+    checks += ("adapter",)
+    if capability.adapter != context.reader:
+        return Decision(context, operation, "adapter_denied", checks)
 
-    checks.append("resources")
+    checks += ("resources",)
     if not capability.available:
         reason = next(
             (r.problem for r in capability.resources if r.required and r.problem),
@@ -114,4 +139,4 @@ def decide(
         reason = "mission_empty"
     else:
         reason = "allowed"
-    return Decision(context, operation, reason, tuple(checks))
+    return Decision(context, operation, reason, checks)

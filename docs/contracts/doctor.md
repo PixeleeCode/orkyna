@@ -27,14 +27,19 @@ sur la sortie standard et laisse la sortie d’erreur vide.
   s’est arrêté avant de pouvoir conclure. Une déclaration peut viser un
   fichier absent. La présence d’un fichier ne prouve aucune découverte
   par un autre client.
+- Le diagnostic ne consulte ni `profiles.toml` ni les candidats générés.
+  Leur absence ou leur dérive n'affecte pas le verdict. Pour comparer les
+  candidats aux sources, utiliser [`render --check`](profiles.md).
 - `allowed` est le verdict effectif des [contrats v1](v1.md). `reason` est le
   code stable à utiliser dans les tests. `message` est destiné aux personnes.
   `checks` énumère les contrôles dans l’ordre jusqu’à la décision.
   `limits` restreint l’opération à une lecture locale.
-- `executed` vaut toujours `false`. Le diagnostic ne lit aucun ticket et
-  ne contacte aucun service. Un triage ultérieur refait la vérification,
-  puis ouvre la réponse et vérifie le JSON, les champs et la clé. Son propre
-  résultat conserve les cinq champs de J0.
+- `executed` vaut toujours `false`. Le diagnostic ne construit aucun lecteur,
+  ne lit aucun ticket et ne contacte aucun service. [`inspect-issue` et
+  `triage`](reading.md) refont la vérification avant d’ouvrir la réponse.
+  Par exemple, un fichier présent avec `ok` à `false` peut satisfaire les
+  prérequis. Les deux commandes de lecture refusent ensuite son contenu
+  avec le motif `application_error`.
 
 ## Exemples de sortie
 

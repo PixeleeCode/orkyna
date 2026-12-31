@@ -1,5 +1,6 @@
 """Vues publiques de la vérification, sans chemin, contenu ni exception brute."""
 
+from .core import Observation
 from .policy import SCHEMA_VERSION
 from .project import READERS, Inspection, valid_name
 
@@ -36,6 +37,41 @@ MESSAGES = {
     "mandate_denied": "Le mandat ne couvre pas cette opération.",
     "adapter_denied": "Le lecteur ne correspond pas à la demande.",
 }
+
+
+READ_ERRORS = {
+    "application_error": "La réponse signale un échec.",
+    "invalid_success": "Vérifier le marqueur de succès de la réponse.",
+    "invalid_response_version": "Vérifier la version et le format de la réponse.",
+    "ambiguous_ticket": "Un seul ticket principal sans champs concurrents est requis.",
+    "missing_key": "La clé du ticket principal est absente.",
+    "type_conflict": "Le libellé contredit le catalogue du projet.",
+    "invalid_type": "Vérifier la représentation du type dans ce format.",
+    "invalid_date": "Fournir une date d’observation avec décalage UTC.",
+    "invalid_provenance": "La provenance ne correspond pas à la lecture autorisée.",
+    "incomplete_issue": "Type ou titre manquant. Consulter inspect-issue.",
+    "read_denied": "Une autorisation de lecture est requise.",
+}
+
+
+def observation_report(proof: Observation) -> dict:
+    return {
+        "schema_version": 1,
+        "operation": proof.operation,
+        "project": proof.project,
+        "reader": proof.reader,
+        "source_kind": proof.source_kind,
+        "read_at": proof.read_at.isoformat(),
+        "observed_at": proof.observed_at.isoformat() if proof.observed_at else None,
+        "key": proof.key,
+        "kind": proof.kind,
+        "type_resolution": proof.resolution,
+        "kind_confirmed": proof.kind_confirmed,
+        "title": proof.title,
+        "state": "partial" if proof.missing_fields else "complete",
+        "missing_fields": proof.missing_fields,
+        "write_allowed": False,
+    }
 
 
 def report(inspection: Inspection) -> dict:

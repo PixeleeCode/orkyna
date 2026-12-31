@@ -86,15 +86,24 @@ class OfflineCliCase(unittest.TestCase):
     def snapshot(self):
         return {p: p.read_bytes() if p.is_file() else None for p in self.root.rglob("*")}
 
-    def python(self, *args):
+    def python(self, *args, write_root=None):
         env = dict(os.environ, PYTHONPATH="src", PYTHONNOUSERSITE="1", PYTHONUTF8="1")
-        before = self.snapshot()
+        env.pop("ORKYNA_TEST_OUTPUT", None)
+        if write_root is not None:
+            self.assertEqual(write_root, self.root / "build")
+            env["ORKYNA_TEST_OUTPUT"] = str(write_root)
+
+        def protected():
+            return {p: data for p, data in self.snapshot().items()
+                    if write_root is None or not p.is_relative_to(write_root)}
+
+        before = protected()
         result = subprocess.run(
             [sys.executable, "-B", *args], cwd=self.root, env=env,
             capture_output=True, encoding="utf-8", timeout=10,
         )
         self.assertEqual(list(self.home.iterdir()), [])
-        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(protected(), before)
         return result
 
     def run_triage(self, reader, key="DEMO-42"):

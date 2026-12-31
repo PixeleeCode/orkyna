@@ -1,0 +1,16 @@
+schema_version = 1
+
+[roles.triage]
+description = "Qualifier un ticket fourni, vérifier sa clé et conserver sa provenance."
+required_skills = []
+optional_skills = []
+before = []
+after = []
+result_fields = ["key", "kind", "title", "source", "write_allowed"]
+
+[roles.triage.codex]
+name = "orkyna-triage"
+
+[roles.triage.copilot]
+name = "Orkyna Triage"
+filename = "orkyna-triage.agent.md"

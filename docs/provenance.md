@@ -21,6 +21,23 @@
 | Vérification, décision et CLI | Code écrit pour Orkyna avec la bibliothèque standard. La CLI réutilise le cœur, les adaptateurs et le triage de F00. Aucun service externe ni profil client. |
 | Recette | Variantes synthétiques de la configuration, des fichiers et des droits dans des copies temporaires. Doubles de lecteurs et crochets d’audit locaux. |
 
+## F02 · Une mission et deux candidats
+
+| Élément | Origine et usage |
+| --- | --- |
+| [Mission commune](../catalog/roles/triage.md) et [déclaration de rendu](../examples/sample/profiles.toml) | Mission F00 précisée pour les données fournies. Alias et exemple de schéma tirés de la demande F02. Restitution fondée sur les cinq champs de J0. |
+| [Contrat des profils](contracts/profiles.md) | Formats décrits à partir des références officielles OpenAI, Microsoft et GitHub citées dans le contrat, consultées le 28 décembre 2026. Aucun fichier client importé. |
+| Construction, comparaison et tests | Code propre à Orkyna en Python standard. Les vérifications réutilisent les contrats F01. Les [témoins](../tests/fixtures) sont synthétiques et conservés hors des dossiers de découverte. |
+| Portée de la recette | Candidats locaux et copies temporaires. Aucun essai dans un client réel, aucune modification de réglages personnels, aucune donnée de ticket utilisée pour composer les consignes. |
+
+## F03 · Lecture et provenance du ticket
+
+| Élément | Origine et usage |
+| --- | --- |
+| [Direct avec ID](../examples/sample/direct-id.json) et [enveloppe v2](../examples/sample/envelope-v2.json) | Variantes fictives de `DEMO-42` fournies dans la demande F03. La table de démonstration `T1` vers `Bug` est injectée par la CLI pour `sample`. Les deux témoins F00 restent inchangés. |
+| [Contrat de lecture](contracts/reading.md), lecteurs et consultation | Code et documentation propres à Orkyna. Les champs, dates de test, catalogues secondaires et cas de refus sont synthétiques. Aucun contrat d’un fournisseur externe n’est revendiqué. |
+| Portée des vérifications | Les tests locaux contrôlent les décisions en mémoire, les fichiers temporaires et la CLI Python. Les observations amont des tests ne proviennent d’aucun service. Aucun statut courant, droit d’intervention ou comportement d’un client IA réel n’est attesté. |
+
 Les contributions propres à Orkyna sont distribuées sous licence Apache 2.0
 (`Apache-2.0`). Les outils et services tiers conservent leurs conditions
 respectives. Ce relevé ne certifie pas les droits de diffusion de contenus tiers.
