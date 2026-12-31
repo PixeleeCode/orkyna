@@ -38,6 +38,20 @@
 | [Contrat de lecture](contracts/reading.md), lecteurs et consultation | Code et documentation propres à Orkyna. Les champs, dates de test, catalogues secondaires et cas de refus sont synthétiques. Aucun contrat d’un fournisseur externe n’est revendiqué. |
 | Portée des vérifications | Les tests locaux contrôlent les décisions en mémoire, les fichiers temporaires et la CLI Python. Les observations amont des tests ne proviennent d’aucun service. Aucun statut courant, droit d’intervention ou comportement d’un client IA réel n’est attesté. |
 
+## F04 · Memory
+
+| Élément | Origine et usage |
+| --- | --- |
+| [Contrat Memory](contracts/memory.md) et [module Python](../src/orkyna/memory/) | Ajoutés ensemble dans la révision Git `a4baf1ef93df28e7dc544e36f3488860352305a5`. Le service gère les portées de rappel, les archives et les reçus de consolidation. Le magasin est en mémoire. |
+| [Tests du service](../tests/test_memory.py), [statuts](../tests/test_memory_status.py) et [magasin](../tests/test_memory_store.py) | Même révision. Témoins locaux, observations de lecture et interruptions simulées. L’historique disponible ne permet pas d’attribuer séparément le texte de la demande d’origine ni d’établir une provenance externe des scénarios. |
+
+## F05 · History
+
+| Élément | Origine et usage |
+| --- | --- |
+| [Contrat History](contracts/history.md), [format v1 et stockage local](../src/orkyna/history/) | Introduits dans la révision Git `4c1484941dc6c1ccce432041131f1cc6d708f421`. Le service capture des fichiers sélectionnés et vérifie les points avant une restauration confirmée. |
+| [Essais de capture et restauration](../tests/test_history.py) et [contrat de stockage](../tests/test_history_store.py) | Même révision. Arbres temporaires et modifications fabriquées pour les essais. L’origine amont de la spécification et des exemples au-delà des fichiers de ce commit reste à établir. |
+
 ## F06 · Coordination simulée
 
 | Élément | Origine et usage |
@@ -53,6 +67,14 @@
 | [Rapport et reprise](contracts/recovery.md) | Code Python standard et contrat rédigés pour la fiche J07 v1.2. Les statuts traduits dans les tests sont fictifs. Aucun vocabulaire de projet consommateur n’est fourni. |
 | [Cinq simulations](../src/orkyna/workflow/recovery_demo.py) | Les faits, les points, les acteurs et l’horloge viennent du scénario F06. Les pertes d’accusé, les variations de la suite et les observations contradictoires sont synthétiques. |
 | [Intégration locale](../tests/test_workflow_recovery_local.py) | Les tests réutilisent les doubles d’autorisation F04 et F05, un magasin mémoire éphémère et un arbre jetable. Les vérifications locales ne démontrent aucune intégration à un client distant. |
+
+## F08 · Essai hors dépôt
+
+| Élément | Origine et usage |
+| --- | --- |
+| [Commande sample](../src/orkyna/sample.py) et [tests](../tests/test_sample.py) | Développés pour le lot J08 du plan v1.3, sur la base de F07 (`19196df`). La création réutilise les contrôles de destination de F02 et la bibliothèque standard. |
+| [Conditionnement](../pyproject.toml) et [manifeste](../MANIFEST.in) | La wheel reprend la mission commune et les six fichiers du projet fictif des lots F00 à F03. L’archive source ajoute notamment les contrats et les deux témoins F02. Aucun fichier de réglage personnel n’est requis. |
+| [Recette](../tools/check_distribution.py) | Les sentinelles et les modifications de test sont fabriquées en répertoires temporaires. Les résultats de référence viennent des sources testées. Setuptools construit les archives, `venv` et `pip` isolent les essais. La préparation des outils en CI précède la recette hors ligne. |
 
 Les contributions propres à Orkyna sont distribuées sous licence Apache 2.0
 (`Apache-2.0`). Les outils et services tiers conservent leurs conditions

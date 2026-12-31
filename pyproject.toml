@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "orkyna"
 version = "0.0.0"
-description = "Démonstration locale de triage de tickets en lecture seule"
+description = "Exemple hors ligne de triage en lecture seule, rendu de profils et simulations de workflow"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
@@ -14,5 +14,21 @@ dependencies = []
 [project.scripts]
 orkyna = "orkyna.cli:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.setuptools]
+include-package-data = false
+packages = [
+    "orkyna", "orkyna.history", "orkyna.memory", "orkyna.workflow",
+    "orkyna._sample.catalog", "orkyna._sample.examples",
+]
+
+[tool.setuptools.package-dir]
+"" = "src"
+"orkyna._sample.catalog" = "catalog"
+"orkyna._sample.examples" = "examples"
+
+[tool.setuptools.package-data]
+"orkyna._sample.catalog" = ["roles/triage.md"]
+"orkyna._sample.examples" = [
+    "sample/orkyna.toml", "sample/profiles.toml", "sample/direct.json",
+    "sample/envelope.json", "sample/direct-id.json", "sample/envelope-v2.json",
+]

@@ -1,0 +1,333 @@
+"""Recette F08 hors ligne. À exécuter depuis les sources avec setuptools préinstallé."""
+
+from configparser import ConfigParser
+from datetime import UTC, datetime, timedelta
+from email.parser import BytesParser
+import json
+import os
+from pathlib import Path, PurePosixPath
+import stat
+import subprocess
+import sys
+import tarfile
+from tempfile import TemporaryDirectory
+import tomllib
+from zipfile import ZipFile
+
+
+ROOT = Path.cwd()
+PYTHON = Path(sys.executable)
+PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+SAMPLE = {
+    "catalog/roles/triage.md", "examples/sample/orkyna.toml", "examples/sample/profiles.toml",
+    "examples/sample/direct.json", "examples/sample/envelope.json",
+    "examples/sample/direct-id.json", "examples/sample/envelope-v2.json",
+}
+PROFILES = {"codex": "codex/orkyna-triage.toml", "copilot": "copilot/orkyna-triage.agent.md"}
+DEMOS = ("demo", "recovery_demo")
+PREFIX = "orkyna-0.0.0"
+INFO = PREFIX + ".dist-info/"
+EGG = "src/orkyna.egg-info/"
+MARKER = b"ORKYNA_F08_" + os.urandom(16).hex().encode()
+TICKET = {"key": "DEMO-42", "kind": "Bug", "title": "Le filtre perd sa sélection",
+          "write_allowed": False}
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def environment(work):
+    home = work / "home"
+    home.mkdir()
+    env = {key: os.environ[key] for key in ("PATH", "SystemRoot", "COMSPEC", "LANG", "LC_ALL")
+           if key in os.environ}
+    for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"):
+        env[key] = str(home)
+    for key in ("XDG_CONFIG_HOME", "XDG_CACHE_HOME", "CODEX_HOME", "COPILOT_HOME"):
+        env[key] = str(home / key)
+    env.update(PYTHONNOUSERSITE="1", PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1",
+               PIP_NO_INDEX="1", PIP_CONFIG_FILE=os.devnull, PIP_DISABLE_PIP_VERSION_CHECK="1",
+               TMPDIR=str(work), TEMP=str(work), TMP=str(work))
+    return env
+
+
+def run(cwd, env, *args, code=0, reason=None):
+    result = subprocess.run(args, cwd=cwd, env=env, capture_output=True, timeout=600)
+    if result.returncode != code or b"Traceback" in result.stderr:
+        raise RuntimeError(f"{Path(args[0]).name} {args[1]} — code {result.returncode} "
+                           f"(attendu {code})\n{result.stderr[-1800:].decode(errors='replace')}")
+    if reason:
+        require(not result.stdout and reason.encode() in result.stderr, f"Refus attendu — {reason}")
+    return result.stdout
+
+
+def source_files():
+    names = SAMPLE | {"LICENSE", "README.md", "pyproject.toml", "MANIFEST.in",
+                      "tools/check_distribution.py", "docs/architecture/caa.md",
+                      "docs/provenance.md", "tests/offline.py"}
+    names.update("tests/fixtures/" + Path(n).name for n in PROFILES.values())
+    for pattern in ("src/orkyna/*.py", "src/orkyna/history/*.py", "src/orkyna/memory/*.py",
+                    "src/orkyna/workflow/*.py", "tests/test*.py", "docs/contracts/*.md"):
+        names.update(path.relative_to(ROOT).as_posix() for path in ROOT.glob(pattern))
+    require(all((ROOT / n).resolve(strict=True) == ROOT / n for n in names), "Source redirigée")
+    return {name: (ROOT / name).read_bytes() for name in names}
+
+
+def write_files(root, files):
+    for name, content in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("xb") as stream:
+            stream.write(content)
+
+
+def build(root, env, kind, output):
+    output.mkdir()
+    command = f"import sys, setuptools.build_meta as backend; backend.build_{kind}(sys.argv[1])"
+    run(root, env, PYTHON, "-I", "-B", "-c", command, output)
+    archive, = output.iterdir()
+    return archive
+
+
+def metadata(files, meta, entry, license_file):
+    info = BytesParser().parsebytes(files[meta])
+    expected = {"Name": "orkyna", "Version": "0.0.0", "Requires-Python": ">=3.11",
+                "License-Expression": "Apache-2.0", "License-File": "LICENSE",
+                "Summary": PROJECT["description"]}
+    for field, value in expected.items():
+        require(info.get_all(field) == [value], f"Métadonnée incorrecte — {field}")
+    require("Requires-Dist" not in info, "Dépendance d’exécution inattendue")
+    config = ConfigParser()
+    config.read_string(files[entry].decode())
+    require(dict(config["console_scripts"]) == {"orkyna": "orkyna.cli:main"}, "Point d’entrée")
+    require(files[license_file] == (ROOT / "LICENSE").read_bytes(), "Licence différente")
+    require(all(MARKER not in content for content in files.values()), "Sentinelle incluse")
+
+
+def extract_sdist(archive, target, sources):
+    extra = {"PKG-INFO", "setup.cfg"} | {EGG + n for n in (
+        "PKG-INFO", "SOURCES.txt", "dependency_links.txt", "entry_points.txt", "top_level.txt")}
+    expected = sources.keys() | extra
+    dirs = {str(d) for n in expected for d in PurePosixPath(PREFIX, n).parents if d.parts}
+    files = {}
+    with tarfile.open(archive, "r:gz") as tar:
+        for item in tar:
+            if item.isdir() and item.name in dirs:
+                continue
+            name = item.name.removeprefix(PREFIX + "/")
+            require(item.isfile() and item.name == PREFIX + "/" + name
+                    and name in expected and name not in files, f"Entrée sdist — {item.name}")
+            files[name] = tar.extractfile(item).read()
+    require(files.keys() == expected, f"sdist incomplet — {expected - files.keys()}")
+    for name, content in sources.items():
+        require(files[name] == content, f"Source différente — {name}")
+    metadata(files, "PKG-INFO", EGG + "entry_points.txt", "LICENSE")
+    # Matérialiser uniquement les fichiers ordinaires validés, sans liens ni chemins libres.
+    target.mkdir()
+    write_files(target, files)
+
+
+def check_wheel(archive, sources):
+    expected = {name[4:]: data for name, data in sources.items() if name.startswith("src/")}
+    expected.update({"orkyna/_sample/" + name: sources[name] for name in SAMPLE})
+    names = expected.keys() | {INFO + n for n in (
+        "METADATA", "WHEEL", "entry_points.txt", "top_level.txt", "licenses/LICENSE", "RECORD")}
+    with ZipFile(archive) as wheel:
+        require(len(wheel.namelist()) == len(names) and set(wheel.namelist()) == names,
+                f"Contenu wheel — {set(wheel.namelist()) ^ names}")
+        require(not any(stat.S_ISLNK(i.external_attr >> 16) for i in wheel.infolist()), "Lien wheel")
+        files = {name: wheel.read(name) for name in names}
+    for name, content in expected.items():
+        require(files[name] == content, f"Module ou ressource différente — {name}")
+    metadata(files, INFO + "METADATA", INFO + "entry_points.txt", INFO + "licenses/LICENSE")
+    return files
+
+
+DISCOVER = """
+import json, sys, unittest
+def ids(suite):
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            yield from ids(test)
+        else:
+            yield test.id()
+suite = unittest.defaultTestLoader.discover('tests')
+names = sorted(ids(suite))
+if 'run' in sys.argv:
+    result = unittest.TextTestRunner().run(suite)
+    if not result.wasSuccessful() or result.testsRun != len(names):
+        sys.exit(1)
+    print(json.dumps([names, len(result.skipped)]))
+else:
+    print(json.dumps(names))
+"""
+
+
+def simulations(reports):
+    f06, f07 = (json.loads(reports[name])["scenarios"] for name in DEMOS)
+    expected = {"nominal": ("done", "complete"), "no_review": ("blocked", "independent_unavailable"),
+                "resume": ("blocked", "reconciliation_required")}
+    require(f06.keys() == expected.keys(), "Scénarios F06")
+    for name, outcome in expected.items():
+        s = f06[name]
+        require((s["status"], s["reason"]) == outcome and s["calls"]["dev-A"] == 1, name)
+    capture = {"local": 2, "history-A": 1}
+    edit = capture | {"dev-A": 1}
+    validation = edit | {"history-A": 2, "risk-C": 1, "test-A": 2, "review-B": 2}
+    decisions = {
+        "capture_unconfirmed": ("blocked", "reconciliation_required", None, capture),
+        "capture_verified": ("launch", "authorized", "edit", capture),
+        "write_uncertain": ("blocked", "reconciliation_required", "edit", edit),
+        "write_confirmed": ("launch", "authorized", "after", edit),
+        "selective_validation": ("blocked", "validation_limit", "tests", validation),
+    }
+    require(f07.keys() == decisions.keys(), "Scénarios F07")
+    for name, outcome in decisions.items():
+        d = f07[name]["decision"]
+        require((d["action"], d["reason"], d["task"], f07[name]["calls"]) == outcome, name)
+
+
+ORIGIN = """
+from importlib.metadata import distribution
+from pathlib import Path
+import orkyna, orkyna.cli, sys
+dist = distribution("orkyna")
+entry, = dist.entry_points.select(group="console_scripts", name="orkyna")
+if not (Path(sys.prefix) == Path(sys.argv[1]) and sys.prefix != sys.base_prefix
+        and Path(orkyna.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
+        and entry.load() is orkyna.cli.main and dist.version == "0.0.0"):
+    raise RuntimeError("Origine de l’installation")
+"""
+
+
+def tree(root):
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def exercise(work, wheel, sources, reports):
+    work.mkdir()
+    env = environment(work)
+    venv = work / "venv"
+    cwd = work / "essai"
+    cwd.mkdir()
+    run(cwd, env, PYTHON, "-I", "-B", "-m", "venv", venv)
+    windows = os.name == "nt"
+    folder = venv / ("Scripts" if windows else "bin")
+    python = folder / ("python.exe" if windows else "python")
+    cli = folder / ("orkyna.exe" if windows else "orkyna")
+    run(cwd, env, python, "-I", "-B", "-m", "pip", "install", "--no-index",
+        "--no-deps", "--no-cache-dir", wheel)
+    run(cwd, env, python, "-I", "-B", "-c", ORIGIN, venv)
+    require(cli.is_file() and cli.resolve().is_relative_to(venv), "Exécutable hors environnement")
+    help_text = run(cwd, env, cli, "--help")
+    require(all(command in help_text for command in
+                (b"sample", b"doctor", b"inspect-issue", b"triage", b"render")), "Aide incomplète")
+    require(help_text == run(cwd, env, python, "-I", "-B", "-X", "utf8", "-m", "orkyna", "--help"),
+            "Interfaces CLI différentes")
+    project = ("--project", "sample")
+    direct = (*project, "--reader", "direct")
+
+    def doctor(args, reason="allowed"):
+        allowed = reason == "allowed"
+        data = json.loads(run(cwd, env, cli, "doctor", *args, "--json", code=0 if allowed else 2))
+        require(data["reason"] == reason and data["allowed"] is allowed and data["executed"] is False
+                and data["project"] == "sample" and data["reader"] == args[-1]
+                and data["operation"] == "issue.read" and data["schema_version"] == 1,
+                f"Diagnostic — {reason}")
+        return data
+
+    doctor(direct, "resource_missing")
+    run(cwd, env, cli, "triage", *direct, "--key", "DEMO-42", code=2, reason="resource_missing")
+    run(cwd, env, cli, "render", *project, "--target", "both", "--out", "interdit", code=2,
+        reason="resource_missing")
+    require(not list(cwd.iterdir()), "Création implicite")
+    dest = cwd / "Projet témoin"
+    run(cwd, env, cli, "sample", "--out", dest)
+    require(tree(dest) == {n: sources[n] for n in SAMPLE}, "Projet exporté")
+    cwd = dest
+    results = [help_text]
+    for reader in ("direct", "envelope"):
+        args = (*project, "--reader", reader)
+        results.append(doctor(args))
+        start = datetime.now(UTC)
+        obs = json.loads(run(cwd, env, cli, "inspect-issue", *args, "--key", "DEMO-42"))
+        at = datetime.fromisoformat(obs.pop("read_at"))
+        require(at.utcoffset() == timedelta(0) and start <= at <= datetime.now(UTC), "Instant de lecture")
+        require(obs == dict(TICKET, reader=reader, project="sample", operation="issue.read",
+                            schema_version=1, source_kind="local_file", observed_at=None,
+                            state="complete", missing_fields=[], type_resolution="label",
+                            kind_confirmed=False), "Provenance du ticket")
+        triage = json.loads(run(cwd, env, cli, "triage", *args, "--key", "DEMO-42"))
+        require(triage == dict(TICKET, source=reader) and triage["write_allowed"] is False, "Triage")
+        results.extend([obs, triage])
+        run(cwd, env, cli, "triage", *args, "--key", "DEMO-43", code=2, reason="key_mismatch")
+    for target in (*PROFILES, "both"):
+        out = work / f"rendu {target}"
+        render = ("render", *project, "--target", target, "--out", out)
+        run(cwd, env, cli, *render)
+        run(cwd, env, cli, *render, "--check")
+        expected = {n: sources["tests/fixtures/" + Path(n).name] for client, n in PROFILES.items()
+                    if target in (client, "both")}
+        require(tree(out) == expected, f"Témoins F02 — {target}")
+    changed = out / PROFILES["codex"]
+    changed.write_bytes(b"modification volontaire")
+    before = tree(out)
+    run(cwd, env, cli, *render, "--check", code=1, reason=PROFILES["codex"])
+    require(tree(out) == before, "Correction automatique")
+    for name, report in reports.items():
+        actual = run(cwd, env, python, "-I", "-B", "-m", f"orkyna.workflow.{name}")
+        require(actual == report, f"Rapport différent — {name}")
+    response = cwd / "examples/sample/direct.json"
+    response.unlink()
+    doctor(direct, "resource_missing")
+    run(cwd, env, cli, "inspect-issue", *direct, "--key", "DEMO-42", code=2, reason="resource_missing")
+    response.write_bytes(sources["examples/sample/direct.json"])
+    (response.parent / "orkyna.toml").write_bytes(b"[invalide")
+    doctor(direct, "invalid_toml")
+    run(cwd, env, cli, "triage", *direct, "--key", "DEMO-42", code=2, reason="invalid_toml")
+    edited = tree(cwd)
+    run(cwd.parent, env, cli, "sample", "--out", cwd, code=2, reason="--out")
+    require(tree(cwd) == edited, "Remplacement d’un projet modifié")
+    require(not list(Path(env["HOME"]).iterdir()), "Écriture dans le profil temporaire")
+    print(f"{work.name} — installation, exemple, lecteurs, profils et huit simulations conformes")
+    return results
+
+
+def main():
+    with TemporaryDirectory(prefix="orkyna-") as tmp:
+        work = Path(tmp).resolve()
+        env = environment(work)
+        source_env = dict(env, PYTHONPATH="src")
+        sources = source_files()
+        copy = work / "sources"
+        write_files(copy, sources)
+        write_files(copy, {n: MARKER for n in (
+            ".env", ".git/config", ".codex/agents/prive.toml", ".github/agents/local.agent.md",
+            "src/orkyna/.env", "src/orkyna/__pycache__/local.pyc", "catalog/roles/local.md",
+            "examples/sample/local.json", "examples/sample/config.py", "examples/sample/base.sqlite",
+            "tests/fixtures/local.toml", "catalog/roles/local.py", "examples/sample/jeton.txt",
+            "tests/fixtures/local.agent.md", "docs/contracts/notes.md", "debug.log", "capture.png")})
+        ids = json.loads(run(ROOT, source_env, PYTHON, "-B", "-c", DISCOVER))
+        reports = {n: run(ROOT, source_env, PYTHON, "-B", "-m", f"orkyna.workflow.{n}") for n in DEMOS}
+        simulations(reports)
+        direct = build(copy, env, "wheel", work / "wheel")
+        archive = build(copy, env, "sdist", work / "sdist")
+        contents = check_wheel(direct, sources)
+        extracted = work / "extrait"
+        extract_sdist(archive, extracted, sources)
+        tested, skipped = json.loads(run(extracted, source_env, PYTHON, "-B", "-c", DISCOVER, "run"))
+        require(ids and tested == ids, "Découverte différente dans le sdist")
+        require(not list(Path(env["HOME"]).iterdir()), "Écriture dans le profil de construction")
+        print(f"Python {sys.version.split()[0]} — mêmes {len(ids)} tests, "
+              f"suite du sdist réussie ({skipped} ignorés)")
+        rebuilt = build(extracted, env, "wheel", work / "reconstruction")
+        require(contents == check_wheel(rebuilt, sources), "Contenus des wheels différents")
+        first = exercise(work / "directe", direct, sources, reports)
+        second = exercise(work / "reconstruite", rebuilt, sources, reports)
+        require(first == second, "Résultats différents entre installations")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,16 +1,114 @@
 # Orkyna
 
-[![Licence Apache 2.0](https://img.shields.io/badge/Licence-Apache%202.0-blue.svg)](LICENSE)
-
 Orkyna illustre le triage d’un ticket à partir de deux réponses locales de formes différentes.
 La même [mission](catalog/roles/triage.md) produit aussi deux profils à examiner
 pour Codex et GitHub Copilot dans VS Code, sans installer ni lancer ces clients.
 Le [guide de conception de la Clean Agent Architecture (CAA)](docs/architecture/caa.md)
 explique comment isoler ce qui dépend du fournisseur. Il se lit sans installation.
 
-## Essayer depuis les sources
+## Essayer avec la wheel locale
 
-Depuis la racine du dépôt, dans un shell POSIX, Python 3.11 ou supérieur suffit.
+Il suffit de recevoir `orkyna-0.0.0-py3-none-any.whl` et de disposer de
+Python 3.11 ou supérieur avec `venv` et `ensurepip`. Les tickets sont fictifs.
+Aucun clone, compte, modèle ou service externe n’est nécessaire. Les commandes
+suivantes utilisent un shell POSIX, depuis le dossier contenant la wheel.
+
+```sh
+wheel="$PWD/orkyna-0.0.0-py3-none-any.whl"
+essai="$(mktemp -d)"
+python3 -m venv "$essai/venv"
+bin="$essai/venv/bin"
+if [ -d "$essai/venv/Scripts" ]; then bin="$essai/venv/Scripts"; fi
+"$bin/python" -I -B -m pip install --no-index --no-deps --no-cache-dir "$wheel"
+mkdir "$essai/vide"
+(
+  set -eu
+  unset PYTHONPATH
+  cd "$essai/vide"
+  "$bin/orkyna" sample --out "Projet témoin"
+  cd "Projet témoin"
+  for lecteur in direct envelope
+  do
+    "$bin/orkyna" doctor --project sample --reader "$lecteur" --json
+    "$bin/orkyna" inspect-issue --project sample --reader "$lecteur" --key DEMO-42
+    "$bin/orkyna" triage --project sample --reader "$lecteur" --key DEMO-42
+  done
+  "$bin/orkyna" render --project sample --target both --out "$essai/profils"
+  "$bin/orkyna" render --project sample --target both --out "$essai/profils" --check
+  "$bin/python" -I -B -m orkyna.workflow.demo
+  "$bin/python" -I -B -m orkyna.workflow.recovery_demo
+)
+```
+
+`doctor` autorise la lecture sans l’exécuter. `inspect-issue` identifie la
+source et l’heure de lecture. Les deux triages rendent `DEMO-42`, `Bug`,
+« Le filtre perd sa sélection » et `write_allowed=false`. Seul `source`
+change. Les deux candidats sont sous `$essai/profils`. Les deux derniers
+appels décrivent trois puis cinq simulations, dont des blocages attendus.
+`"$bin/python" -I -B -m orkyna` appelle la même CLI que `"$bin/orkyna"`.
+
+### Ce que crée `sample`
+
+Seul `sample --out CHEMIN` exporte les sept fichiers embarqués. Le parent
+doit exister et la destination doit être nouvelle, même si un dossier
+existant est vide. Choisir un chemin local sans `..`, lien ou redirection,
+hors des sources, du paquet et des dossiers de découverte des clients
+(dont `.codex`, `.github`, `.copilot`, `.vscode`, `CODEX_HOME` et `COPILOT_HOME`).
+Orkyna ne lit aucun réglage personnel pour chercher d’autres emplacements.
+
+Après création (code 0), **entrer dans le dossier exporté**. Le répertoire
+courant doit contenir `catalog/roles/triage.md` et `examples/sample/`. Ce
+dernier contient `orkyna.toml`, `profiles.toml`, `direct.json`,
+`envelope.json`, `direct-id.json` et `envelope-v2.json`. L’installation,
+l’import et l’aide ne créent aucun projet. Avec un projet absent ou un
+TOML incorrect, la CLI signale `resource_missing` ou `invalid_toml` et
+conserve le refus (code 2). Elle ne consulte aucun exemple de secours.
+
+Réserver le dossier à une seule création. En cas d’interruption, les
+entrées identifiées de la tentative sont retirées si leur état le permet.
+Un message de nettoyage incomplet invite à examiner les fichiers restants.
+Une nouvelle demande ne remplace jamais le dossier, même après une retouche.
+
+### Personnaliser une copie
+
+Dans le même shell, conserver l’original et essayer un autre titre synthétique.
+Les chemins de `[readers]` désignent des noms de fichiers JSON distincts,
+locaux au projet. La configuration refuse les chemins sortants, les champs
+inconnus et toute tentative d’accorder `issue.write`.
+
+```sh
+cp -R "$essai/vide/Projet témoin" "$essai/variante"
+(
+  set -eu
+  unset PYTHONPATH
+  cd "$essai/variante"
+  "$bin/python" -I -B - <<'PY'
+import json
+from pathlib import Path
+f = Path("examples/sample/direct.json")
+ticket = json.loads(f.read_bytes())
+ticket["summary"] = "Le menu fictif se ferme"
+f.write_text(json.dumps(ticket), encoding="utf-8")
+PY
+  "$bin/orkyna" triage --project sample --reader direct --key DEMO-42
+  "$bin/orkyna" triage --project sample --reader envelope --key DEMO-42
+  "$bin/orkyna" render --project sample --target codex --out "$essai/codex"
+)
+```
+
+`direct` doit maintenant afficher « Le menu fictif se ferme ». `envelope`
+conserve le titre initial. Le choix du lecteur n’influence pas la cible
+`codex`, `copilot` ou `both`. Le rendu ne lit aucun ticket.
+
+Pour repartir de zéro, afficher `printf '%s\n' "$essai"`, vérifier le
+chemin et supprimer manuellement le seul dossier jetable de cet essai
+après avoir conservé les retouches utiles. Il contient l’environnement,
+les exemples et les candidats. Aucun profil actif n’a été installé.
+
+## Contribuer depuis les sources ou l’archive source
+
+Depuis la racine du dépôt ou d’une extraction neuve du `.tar.gz`, dans un
+shell POSIX, Python 3.11 ou supérieur suffit pour les commandes ci-dessous.
 La démo et les tests utilisent la bibliothèque standard, sans réseau, serveur,
 modèle, compte ni identifiant. Les tickets sont fictifs.
 
@@ -18,7 +116,7 @@ modèle, compte ni identifiant. Les tickets sont fictifs.
 
 La [recette F06](docs/contracts/workflow.md) montre comment le coordinateur
 choisit une tâche, contrôle le mandat et attend la preuve de son exécution.
-Elle est indépendante des quatre commandes de la CLI.
+Elle est indépendante des cinq commandes de la CLI.
 
 ```sh
 PYTHONPATH=src python3 -B -m orkyna.workflow.demo
@@ -220,12 +318,39 @@ portées de contrôle et les vérifications à faire dans les vrais clients.
    est interne à Orkyna. Elle ne garantit aucune isolation du système
    ou d’outils externes.
 
-Pour ajouter un troisième format local, décrire la cible du lecteur sans
-accès disque avec [`IssueObserver.local_source()`](docs/contracts/reading.md),
-implémenter `IssueReader.read(key)` et `IssueObserver.observe(key)` avec la même normalisation,
-inscrire le lecteur dans `READERS`, déclarer sa réponse fictive dans le projet
-et lui appliquer les mêmes tests de contrat. Le rôle et le cas d’usage restent
-identiques.
+### Adapter la mission ou le lecteur
+
+La [mission](catalog/roles/triage.md) exige la clé exacte, la catégorie,
+le titre et la provenance, en lecture seule. [profiles.toml](examples/sample/profiles.toml)
+déclare les alias `orkyna-triage` pour Codex et `Orkyna Triage` pour Copilot.
+On peut retoucher la description, les alias ou la mission sur une copie.
+Les deux tables client et les quatre listes de règles et de compétences
+restent obligatoires, même vides. `result_fields` conserve cet ordre précis
+`key`, `kind`, `title`, `source`, `write_allowed`. Les noms réservés, doublons
+et chemins de profils non locaux sont refusés. Voir le [contrat v1](docs/contracts/profiles.md).
+
+Seul le rôle interne `triage` est accepté. Pour en introduire un autre,
+spécifier sa mission, ses entrées, ses résultats et ses droits, puis adapter
+les schémas de projet et de profil, la politique, le cas d’usage et les
+rendus. Tester aussi les refus et les anciens projets. Aucun chargement de
+code depuis le TOML n’est prévu.
+
+Pour ajouter un format local en conservant ce rôle, partir des
+[interfaces](src/orkyna/core.py) et des [adaptateurs](src/orkyna/adapters.py).
+
+1. Décrire le projet, le lecteur et le chemin par `IssueObserver.local_source()`
+   sans accès disque. Unifier la normalisation pour `observe(key)` et
+   `IssueReader.read(key)`. Conserver la clé reçue, `local_file`, l’instant UTC
+   et la date amont éventuelle. Distinguer une observation partielle d’un
+   ticket complet et refuser les réponses ambiguës.
+2. Inscrire le constructeur dans [`READERS`](src/orkyna/project.py) et
+   déclarer une réponse synthétique distincte dans `[readers]` sur une copie.
+   Préserver le contrôle d’autorisation avant l’ouverture et le refus
+   explicite des lecteurs inconnus. Mettre à jour le contrat de schéma.
+3. Étendre [les tests de lecteurs](tests/test_readers.py) et
+   [de lecture](tests/test_reading.py) aux succès, erreurs, mauvaises clés,
+   provenances, décisions défavorables et au nombre d’ouvertures. Rejouer
+   le triage et les témoins de rendu sans toucher aux alias.
 
 ## Tester hors ligne
 
@@ -237,33 +362,69 @@ Les tests bloquent les opérations réseau Python par un crochet d’audit, y
 compris dans les sous-processus. Dans les processus qui exécutent la CLI,
 ils interdisent le lancement de commandes. Les écritures et créations de
 répertoires sont bloquées pour `doctor`, `inspect-issue`, `triage` et
-`render --check`. Seuls les essais de génération peuvent écrire dans un
-espace de construction isolé.
+`render --check`. Les seuls essais CLI autorisés à écrire sont les rendus
+dans leur espace isolé et `sample` dans sa nouvelle destination.
 Les tests de diagnostic, de refus préalable et de rendu interdisent aussi
 l’ouverture des réponses JSON. Les tests de lecture comptent les ouvertures.
 Ces contrôles sont propres aux tests. Ceux-ci modifient uniquement des
 copies temporaires, avec un répertoire
 personnel vide. L’option `-B` empêche l’écriture de bytecode.
-La [CI Linux](.github/workflows/tests.yml) prépare le dépôt et Python 3.11
-et 3.12 avec les actions GitHub, puis exécute les tests hors ligne.
+La CI Linux (`.github/workflows/tests.yml`) prépare Python 3.11 et 3.12,
+exécute cette suite et vérifie que le répertoire personnel est resté vide.
 
-## Utiliser la commande après installation locale
+### Construire et contrôler les distributions
 
-L’installation est facultative. Dans un environnement virtuel actif disposant
-déjà de `pip` et de `setuptools>=77.0.3`, cette installation utilise uniquement
-le projet local. La version minimale de `setuptools` indiquée dans
-[pyproject.toml](pyproject.toml) concerne uniquement la construction du paquet.
+Disposer au préalable de `setuptools>=77.0.3` dans l’interpréteur de
+construction, ainsi que de `venv` et `ensurepip` pour la recette. La CI
+installe setuptools dans une étape distincte. La [recette](tools/check_distribution.py)
+utilise le backend [déclaré](pyproject.toml) sans télécharger de dépendance.
+Elle travaille sur des copies temporaires, injecte des fichiers à exclure,
+inspecte les archives, compare les identifiants des tests, exécute la suite
+extraite, reconstruit la wheel et essaie les deux installations isolément.
+Cette étape reste extérieure à `unittest` et aux processus CLI.
 
 ```sh
-python3 -m pip install --no-index --no-build-isolation --no-deps .
-orkyna doctor --project sample --reader direct --json
-orkyna inspect-issue --project sample --reader direct --key DEMO-42
-orkyna triage --project sample --reader direct --key DEMO-42
+python3 -B tools/check_distribution.py
 ```
 
-La commande installée et `python3 -m orkyna` appellent toutes deux
-`orkyna.cli:main`. Dans les deux cas, rester à la racine du dépôt pour accéder
-au catalogue et au projet d’exemple. La documentation n’est jamais chargée.
+Pour conserver les deux fichiers, utiliser une **copie propre** ou une
+extraction neuve, sans ancien `build/` ou `dist/`. Le backend peut créer
+des fichiers de travail dans cette copie. L’archive seule permet aussi de
+relancer la suite ci-dessus et de reconstruire la wheel.
+
+```sh
+python3 -B -c 'from setuptools.build_meta import build_wheel, build_sdist; build_wheel("dist"); build_sdist("dist")'
+```
+
+Reprendre le premier essai depuis `dist/` ou transmettre uniquement la
+wheel locale. Les sources éditables restent sous `catalog/` et `examples/`.
+Le backend en place les sept fichiers sous `orkyna/_sample/` dans la wheel.
+Avec `PYTHONPATH=src` seul, utiliser directement le projet de la racine.
+`sample` a besoin des ressources de la distribution installée.
+
+## Compatibilité et limites
+
+| Surface | Version ou format | Portée des vérifications |
+| --- | --- | --- |
+| Distribution | `orkyna 0.0.0` de développement, Python ≥ 3.11, bibliothèque standard à l’exécution | F08 essayé localement sous Windows avec 3.11.9 et 3.12.14, setuptools 84.2.1. Les autres versions restent à vérifier. |
+| CI Linux | Matrice 3.11 et 3.12 | Les deux suites F07 de `19196df` ont réussi. La recette F08 est ajoutée au workflow et attend sa propre exécution distante. |
+| CLI | `orkyna` et `python3 -m orkyna`, `sample`, `doctor`, `inspect-issue`, `triage`, `render` | Installations locales, code 0 en cas de succès, 2 pour un refus, 1 pour une dérive de `render --check`. |
+| [Projet](docs/contracts/v1.md) et [lecture](docs/contracts/reading.md) | TOML J0 sans version ou v1, direct historique ou avec ID, enveloppe historique ou v2 | Tests sur fichiers synthétiques. Le catalogue local de `sample` associe `T1` à `Bug`. |
+| [Profils](docs/contracts/profiles.md) | `profiles.toml` v1, Codex TOML et Copilot `.agent.md` | Comparaison aux témoins F02. Découverte, interprétation et permissions dans les clients réels non vérifiées. |
+| [Diagnostic](docs/contracts/doctor.md) et consultation | Rapports JSON `schema_version=1`. Triage à cinq champs | Cas complets, partiels et refus testés localement. |
+| [Memory](docs/contracts/memory.md) | API Python et `InMemoryStore` | Reçus et réconciliation testés sur le même objet éphémère. Aucun format persistant validé. |
+| [History](docs/contracts/history.md) | `LocalStore` v1 | Captures, vérification et restauration confirmée sur arbres jetables. Anciens magasins et reprise après redémarrage non vérifiés. |
+| [Coordination](docs/contracts/workflow.md) et [reprise](docs/contracts/recovery.md) | F06 et F07, restitution `version=1` | Huit simulations, état en mémoire. Une observation de l’arbre ne confirme pas une publication History. Recontrôler l’autorisation avant toute reprise. |
+
+Ces constats ne garantissent pas la stabilité des interfaces. Pour signaler
+une dépréciation, préciser dans le contrat et les notes de version la surface
+concernée, la version de remplacement, l’échéance envisagée et un exemple de
+migration. Conserver les anciens témoins et tester leur lecture ou leur refus
+explicite. Migrer une copie, rejouer les diagnostics, les tests et
+`render --check`, puis examiner les différences. Conserver la wheel et les
+données originales ensemble. Pour revenir en arrière, réinstaller cette
+wheel dans un environnement neuf et rouvrir la copie d’origine. Aucune
+migration ni restauration n’est lancée automatiquement.
 
 ## Licence
 

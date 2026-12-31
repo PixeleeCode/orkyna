@@ -10,6 +10,10 @@ def _output_root():
     root = os.environ.get("ORKYNA_TEST_OUTPUT")
     if root and sys.argv[1:2] == ["render"] and "--check" not in sys.argv:
         return Path(root).resolve(strict=True)
+    if root and sys.argv[1:3] == ["sample", "--out"] and len(sys.argv) == 4:
+        target = Path(sys.argv[3]).absolute()
+        if target.parent == Path(root).resolve(strict=True) and not os.path.lexists(target):
+            return target
     return None
 
 
@@ -34,6 +38,9 @@ def _inside_output(path, parent=None):
     if parent not in (None, -1) and not candidate.is_absolute():
         # Retrouver le répertoire par identité dans le seul arbre autorisé.
         info = os.fstat(parent)
+        if (sys.argv[1:2] == ["sample"] and candidate == Path(OUTPUT.name)
+                and os.path.samestat(OUTPUT.parent.lstat(), info)):
+            return OUTPUT.resolve() == OUTPUT
         for folder in (OUTPUT, *OUTPUT.rglob("*")):
             if os.path.samestat(folder.lstat(), info):
                 candidate = folder / candidate
@@ -73,7 +80,7 @@ def check_read_only(event, args):
 
 sys.addaudithook(deny_network)
 if __name__ == "sitecustomize":
-    # Seul un render sans --check peut recevoir un espace de construction dédié.
+    # Seules les commandes de création ont un espace d'écriture dédié.
     if OUTPUT is not None and os.open in os.supports_dir_fd:
         os.open = _tracked_open
     sys.addaudithook(check_read_only)

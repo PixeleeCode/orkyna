@@ -21,7 +21,9 @@ def _entry(path: Path, logical: str) -> os.stat_result:
     return info
 
 
-def _destination(root: Path, out: str, files: dict[str, bytes]) -> tuple[Path, Path, os.stat_result]:
+def _destination(
+    root: Path, out: str, files: dict[str, bytes], *, new_tree: bool = False,
+) -> tuple[Path, Path, os.stat_result]:
     """Valider les emplacements finaux avant de consulter la destination."""
     if not out.strip() or PureWindowsPath(out).drive.startswith("\\\\"):
         raise OutputError("--out — chemin local explicite requis")
@@ -39,6 +41,18 @@ def _destination(root: Path, out: str, files: dict[str, bytes]) -> tuple[Path, P
         Path(os.path.abspath(os.environ[key]))
         for key in ("CODEX_HOME", "COPILOT_HOME") if os.environ.get(key)
     ]
+    if new_tree:
+        # Refuser les traversées avant toute création, y compris derrière un lien.
+        raw = Path(out)
+        if (any(part.endswith((" ", ".")) for part in raw.parts)
+                or (raw.anchor and not raw.is_absolute())
+                or (os.name != "nt" and "\\" in out)
+                or any(ord(char) < 32 or char in '<>"|?*' for char in out)):
+            raise OutputError("--out — chemin ambigu")
+        if parts & {*sources, "site-packages", "dist-packages", "__pycache__", ".venv", "_sample"}:
+            raise OutputError("--out — emplacement protégé")
+        if any(path.is_relative_to(home) or home.is_relative_to(path) for home in homes):
+            raise OutputError("--out — emplacement client protégé")
     for name in files:
         relative = Path(name)
         if relative.anchor or len(relative.parts) != 2 or ".." in relative.parts:
@@ -64,6 +78,11 @@ def _destination(root: Path, out: str, files: dict[str, bytes]) -> tuple[Path, P
         parent = candidate
     if parent.resolve(strict=True) != parent:
         raise OutputError("--out — chemin ambigu")
+    if new_tree:
+        if path == parent:
+            raise OutputError("--out — destination déjà existante")
+        if parent != path.parent:
+            raise OutputError("--out — le répertoire parent doit exister")
     return path, parent, info
 
 
@@ -221,7 +240,7 @@ def _cleanup(
 
 def _stage_file(
     base: Path, dest: Path, content: bytes, base_info: os.stat_result,
-    owned: dict[Path, os.stat_result],
+    owned: dict[Path, os.stat_result], delivered: dict[Path, bytes] | None = None,
 ) -> None:
     current = base
     for part in dest.parent.relative_to(base).parts:
@@ -242,8 +261,51 @@ def _stage_file(
                 if not written:
                     raise OSError("écriture interrompue")
                 pending = pending[written:]
+        except (OSError, KeyboardInterrupt):
+            if delivered is not None and dest in owned:
+                # Une écriture interrompue peut avoir livré seulement un préfixe.
+                delivered[dest] = content[:os.fstat(fd).st_size]
+            raise
+        else:
+            if delivered is not None:
+                delivered[dest] = content
         finally:
             os.close(fd)
+
+
+def create_tree(root: Path, out: str, files: dict[str, bytes], package: Path | None) -> None:
+    """Réserver exclusivement une destination neuve et y déposer un arbre fixe."""
+    path, parent, info = _destination(root, out, {}, new_tree=True)
+    if package is not None and path.is_relative_to(package):
+        raise OutputError("--out — emplacement du paquet protégé")
+    if not files or any(Path(name).anchor or ".." in Path(name).parts for name in files):
+        raise OutputError("Chemin de ressource invalide.")
+    owned = {}
+    delivered = {}
+    with _hold(parent, info) as directory:
+        try:
+            # mkdir exclusif même si un tiers crée un répertoire vide entre-temps.
+            # Un renommage POSIX ordinaire remplacerait ce répertoire.
+            for name, content in files.items():
+                _stage_file(parent, path / name, content, info, owned, delivered)
+            for entry, saved in owned.items():
+                actual = _entry(entry, "--out")
+                if not os.path.samestat(actual, saved):
+                    raise OutputError("--out — entrée remplacée")
+                if stat.S_ISDIR(saved.st_mode):
+                    with _hold(entry, saved) as folder:
+                        if set(folder.entries()) != {p.name for p in owned if p.parent == entry}:
+                            raise OutputError("--out — contenu inattendu")
+                else:
+                    with _hold(entry.parent, owned[entry.parent]) as folder:
+                        if actual.st_nlink != 1 or not _same_contents(
+                            folder, entry.name, actual, delivered[entry],
+                        ):
+                            raise OutputError("--out — fichier modifié")
+            directory.verify()
+        except (OSError, OutputError, KeyboardInterrupt):
+            _cleanup(owned, {parent: info}, delivered)
+            raise
 
 
 def _publish(path: Path, parent: _Directory, files: dict[str, bytes]) -> None:

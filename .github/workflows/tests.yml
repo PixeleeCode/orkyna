@@ -30,3 +30,7 @@ jobs:
           export XDG_CONFIG_HOME="$HOME/.config"
           PYTHONPATH=src python3 -B -m unittest discover -s tests -v
           test -z "$(ls -A "$HOME")"
+      - name: Préparer les outils de construction
+        run: python3 -m pip install "setuptools>=77.0.3"
+      - name: Contrôler les distributions hors ligne
+        run: python3 -B tools/check_distribution.py

@@ -1,4 +1,4 @@
-"""Entrée locale du diagnostic, de la lecture et de la génération de profils."""
+"""Entrée locale du diagnostic, de la lecture, des profils et du projet témoin."""
 
 import argparse
 from datetime import UTC, datetime
@@ -14,6 +14,7 @@ from .policy import READ, Context
 from .profiles import TARGETS, prepare
 from .project import READERS, Inspection, InvalidProject, inspect_project
 from .render import render_files
+from .sample import export_sample
 from .triage import KeyMismatch, triage
 
 
@@ -99,8 +100,25 @@ def main(argv: list[str] | None = None) -> int:
     render.add_argument("--target", required=True, choices=(*TARGETS, "both"))
     render.add_argument("--out", required=True)
     render.add_argument("--check", action="store_true")
+    sample = commands.add_parser("sample", allow_abbrev=False,
+                                 help="Créer le projet fictif dans un nouveau dossier.")
+    sample.add_argument("--out", required=True)
     args = parser.parse_args(argv)
 
+    if args.command == "sample":
+        try:
+            export_sample(args.out)
+        except OutputError as error:
+            print(f"Erreur de création — {error}", file=sys.stderr)
+            return 2
+        except FileExistsError:
+            print("Création refusée — collision dans la destination --out.", file=sys.stderr)
+            return 2
+        except (OSError, RuntimeError, ValueError, KeyboardInterrupt):
+            print("Création interrompue. Vérifier la destination --out.", file=sys.stderr)
+            return 2
+        print("sample OK")
+        return 0
     if args.command == "render":
         return run_render(args.project, args.target, args.out, args.check)
     inspection = inspect_project(Context(Path.cwd(), args.project, args.reader))
