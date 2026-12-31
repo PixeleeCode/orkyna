@@ -38,8 +38,8 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def environment(work):
-    home = work / "home"
+def environment(work, *, profile="home"):
+    home = work / profile
     home.mkdir()
     env = {key: os.environ[key] for key in ("PATH", "SystemRoot", "COMSPEC", "LANG", "LC_ALL")
            if key in os.environ}
@@ -208,17 +208,27 @@ def tree(root):
 
 def exercise(work, wheel, sources, reports):
     work.mkdir()
-    env = environment(work)
+    # Les outils d’installation peuvent initialiser leurs propres caches sous Linux.
+    # Contrôler Orkyna avec un profil neuf, sans effacer les traces de la préparation.
+    setup = environment(work, profile="installation")
+    setup_home = Path(setup["HOME"])
     venv = work / "venv"
     cwd = work / "essai"
     cwd.mkdir()
-    run(cwd, env, PYTHON, "-I", "-B", "-m", "venv", venv)
+    run(cwd, setup, PYTHON, "-I", "-B", "-m", "venv", venv)
+    after_venv = len(list(setup_home.iterdir()))
     windows = os.name == "nt"
     folder = venv / ("Scripts" if windows else "bin")
     python = folder / ("python.exe" if windows else "python")
     cli = folder / ("orkyna.exe" if windows else "orkyna")
-    run(cwd, env, python, "-I", "-B", "-m", "pip", "install", "--no-index",
+    run(cwd, setup, python, "-I", "-B", "-m", "pip", "install", "--no-index",
         "--no-deps", "--no-cache-dir", wheel)
+    print(f"{work.name} — entrées du profil des outils après venv {after_venv}, "
+          f"après pip {len(list(setup_home.iterdir()))}")
+    clients = (Path(setup[key]) for key in ("CODEX_HOME", "COPILOT_HOME"))
+    require(not list(cwd.iterdir()) and not any(path.exists() for path in clients),
+            "Création implicite à l’installation")
+    env = environment(work)
     run(cwd, env, python, "-I", "-B", "-c", ORIGIN, venv)
     require(cli.is_file() and cli.resolve().is_relative_to(venv), "Exécutable hors environnement")
     help_text = run(cwd, env, cli, "--help")
