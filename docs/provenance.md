@@ -38,6 +38,14 @@
 | [Contrat de lecture](contracts/reading.md), lecteurs et consultation | Code et documentation propres à Orkyna. Les champs, dates de test, catalogues secondaires et cas de refus sont synthétiques. Aucun contrat d’un fournisseur externe n’est revendiqué. |
 | Portée des vérifications | Les tests locaux contrôlent les décisions en mémoire, les fichiers temporaires et la CLI Python. Les observations amont des tests ne proviennent d’aucun service. Aucun statut courant, droit d’intervention ou comportement d’un client IA réel n’est attesté. |
 
+## F06 · Coordination simulée
+
+| Élément | Origine et usage |
+| --- | --- |
+| [Contrat du workflow](contracts/workflow.md), [API et simulateur](../src/orkyna/workflow/) | Implémentation Python standard pour les exigences F06, F06a et F06b de la fiche J06 v1.2. Les rôles, mandats, acteurs, versions locales et réponses de la recette sont fictifs. |
+| [Démonstration](../src/orkyna/workflow/demo.py) | Les trois parcours de `DEMO-42` utilisent des observations préparées en mémoire. Les points et les preuves de la démo sont synthétiques. Aucun modèle, service, profil ou agent tiers n’intervient. |
+| [Intégration locale](../tests/test_workflow_integration.py) | Réutilisation des contrats Orkyna de [lecture](contracts/reading.md), [Memory](contracts/memory.md) et [History](contracts/history.md). Tests sur les exemples du dépôt, un magasin éphémère et des arbres jetables. |
+
 Les contributions propres à Orkyna sont distribuées sous licence Apache 2.0
 (`Apache-2.0`). Les outils et services tiers conservent leurs conditions
 respectives. Ce relevé ne certifie pas les droits de diffusion de contenus tiers.

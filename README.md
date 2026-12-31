@@ -14,6 +14,28 @@ Depuis la racine du dépôt, dans un shell POSIX, Python 3.11 ou supérieur suff
 La démo et les tests utilisent la bibliothèque standard, sans réseau, serveur,
 modèle, compte ni identifiant. Les tickets sont fictifs.
 
+### Coordonner des tâches avec des preuves
+
+La [recette F06](docs/contracts/workflow.md) montre comment le coordinateur
+choisit une tâche, contrôle le mandat et attend la preuve de son exécution.
+Elle est indépendante des quatre commandes de la CLI.
+
+```sh
+PYTHONPATH=src python3 -B -m orkyna.workflow.demo
+PYTHONPATH=src python3 -B -m unittest discover -s tests -p 'test_workflow*.py' -v
+```
+
+Le JSON décrit trois simulations sur le même lot fictif. Le parcours nominal
+s’achève après une revue indépendante. Sans réviseur, les tests réussissent
+et le lot reste bloqué. À la reprise, l’accusé tardif clôt l’unique tentative
+d’intervention. Une observation de l’arbre reste nécessaire pour continuer.
+Le code 0 confirme les trois résultats attendus, blocages compris.
+
+La démo travaille en mémoire sur des réponses préparées. Les tests exercent
+séparément la [lecture](docs/contracts/reading.md), une recherche
+[Memory](docs/contracts/memory.md) et les points [History](docs/contracts/history.md)
+sur des copies jetables. Aucun client réel n’est lancé.
+
 ### Vérifier la lecture
 
 `doctor` explique si la CLI locale peut demander une lecture. Il contrôle le
