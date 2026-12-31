@@ -84,6 +84,28 @@
 | [Boutique](../tests/codemap_fixture.py) et [mesure](../tools/measure_codemap.py) | Sources fictives fournies avec la fiche. Les fichiers supplémentaires, mutations et références Git de test sont synthétiques. Aucun code de projet consommateur ni donnée réelle n’entre dans les archives. |
 | [Distribution](../tools/check_distribution.py) | Même fabrique pour les deux installations. La carte locale est retirée avant les essais historiques. Aucun index préconstruit ni profil installé. |
 
+## F10 · Cartographie web
+
+Les [adaptateurs Map](../src/orkyna/codemap/), la résolution, les tests et
+les contrôles de distribution prolongent F09 (`72c49dee`). Les dix fichiers
+de la [boutique web](../tests/codemap_web_fixture.py) viennent de la fiche J10
+v1.4. Les variations et le corpus de charge sont synthétiques. L’analyse
+des [composants Vue](https://vuejs.org/api/sfc-spec.html) combine la structure
+HTML avec l’analyse séparée des scripts et des expressions.
+
+Versions de l’extra `web` vérifiées sur les wheels Windows x86-64 pour
+CPython 3.11.9 et 3.12.14. Les licences proviennent des métadonnées et des
+fichiers de licence des distributions tierces. Orkyna ne redistribue aucune
+de ces bibliothèques dans ses archives.
+
+| Distribution | Licence | Interface utilisée |
+| --- | --- | --- |
+| [tree-sitter 0.25.2](https://pypi.org/project/tree-sitter/0.25.2/) | MIT | `Parser(Language(...))`, analyse en mémoire et positions en octets |
+| [tree-sitter-php 0.24.1](https://pypi.org/project/tree-sitter-php/0.24.1/) | MIT | `language_php()`, ABI 15, pages mixtes |
+| [tree-sitter-javascript 0.25.0](https://pypi.org/project/tree-sitter-javascript/0.25.0/) | MIT | `language()`, ABI 15 |
+| [tree-sitter-typescript 0.23.2](https://pypi.org/project/tree-sitter-typescript/0.23.2/) | MIT | `language_typescript()`, ABI 14 |
+| [tree-sitter-html 0.23.2](https://pypi.org/project/tree-sitter-html/0.23.2/) | MIT | `language()`, ABI 14, structure SFC |
+
 Les contributions propres à Orkyna sont distribuées sous licence Apache 2.0
 (`Apache-2.0`). Les outils et services tiers conservent leurs conditions
 respectives. Ce relevé ne certifie pas les droits de diffusion de contenus tiers.

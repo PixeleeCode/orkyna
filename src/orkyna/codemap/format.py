@@ -7,6 +7,8 @@ import re
 
 from .api import INDEX, MapError
 from .files import MAX_BYTES, MAX_DEPTH, MAX_ENTRIES, MAX_FILE, MAX_INDEX, exclusion, safe_name
+from .registry import WEB_INDEX, WEB_VERSIONS, LANGUAGES, key as extractor_key
+from .web_facts import validate as validate_web
 
 
 def _check(condition):
@@ -83,23 +85,36 @@ def _validate(data, identity):
     _check(isinstance(data["files"], list) and len(data["files"]) + data["excluded"] <= MAX_ENTRIES)
     previous, volume = "", 0
     for file in data["files"]:
-        _check(file.keys() == {"path", "size", "digest", "module", "state", "symbols", "sites"})
         path = file["path"]
+        web = data["version"] == WEB_INDEX and extractor_key(path) in LANGUAGES
+        fields = {"path", "size", "digest", "module", "state", "symbols", "sites"}
+        extracted = file["state"] in ("analyzed", "partial", "error")
+        if web and extracted:
+            fields.update(("diagnostics", "config"))
+        _check(file.keys() == fields)
         parts = path.split("/")
         _check(previous < path and len(parts) <= MAX_DEPTH + 1
                and all(safe_name(p) and not exclusion(p, identity["exclude"]) for p in parts))
         previous = path
-        _check(_number(file["size"]) and file["state"] in ("analyzed", "error", "ignored", "unsupported"))
+        _check(_number(file["size"]) and (extracted or file["state"] in ("ignored", "unsupported")))
+        _check(web or file["state"] != "partial")
         if file["size"] > MAX_FILE:
             _check(file["digest"] is None and file["state"] == "ignored")
         else:
             volume += file["size"]
             _check(volume <= MAX_BYTES and re.fullmatch("[0-9a-f]{64}", file["digest"]))
-        if file["state"] in ("analyzed", "error"):
+        if web and extracted:
+            validate_web(file, _check, identity["exclude"])
+            continue
+        if extracted:
             _check(isinstance(file["module"], str) and safe_name(file["module"]))
         else:
             _check(file["module"] is None)
         _validate_facts(file)
+        if data["version"] == WEB_INDEX:
+            for symbol in file["symbols"][1:]:
+                column = symbol["id"].rsplit(":", 1)[-1]
+                _check(column.isascii() and len(column) <= 6 and int(column) <= file["size"])
 
 
 def canonical(data):
@@ -115,12 +130,13 @@ def encode(snapshot):
     return raw
 
 
-def decode(raw, identity, versions):
+def decode(raw, identity, versions, version=INDEX):
     if len(raw) > MAX_INDEX:
         raise MapError("index_limit", 2)
     try:
         data = json.loads(raw)
-        if data["version"] != INDEX or data["extractors"] != versions:
+        if (data["version"] != version or data["extractors"] != versions
+                or version == WEB_INDEX and versions != WEB_VERSIONS):
             raise MapError("rebuild_required")
         data.pop("checksum")
         _check(encode(data) == raw)

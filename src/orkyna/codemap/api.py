@@ -6,8 +6,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from .graph import project
-
 INDEX = "orkyna.map.index/1"
 RESPONSE = "orkyna.map.response/1"
 READS = ("status", "find", "impact", "workset")
@@ -73,6 +71,7 @@ def _execute(operation, action):
 
 class CodeMapReader(ABC):
     effects: tuple[str, ...] = ()
+    web = False
 
     def __init__(self, access: Access):
         self.access = access
@@ -88,10 +87,12 @@ class CodeMapReader(ABC):
         ...
 
     def query(self, operation: str, *, symbol: str | None = None, verify=False,
-              depth=3, budget=1000, limit=10) -> dict:
+              depth=3, budget=1000, limit=10, include_related=False) -> dict:
         def run():
             self.authorize(verify)
             if (operation not in READS or type(verify) is not bool
+                    or type(include_related) is not bool
+                    or include_related and (not self.web or operation not in ("impact", "workset"))
                     or (operation != "status" and
                         (not isinstance(symbol, str) or not 1 <= len(symbol.strip()) <= 1024))
                     or not all(type(v) is int and 1 <= v <= cap
@@ -99,14 +100,24 @@ class CodeMapReader(ABC):
                 raise MapError("invalid_request", 2)
             snapshot, freshness, metrics = self._load(verify)
             self.authorize(verify)
+            from .graph import project
             return project(snapshot, response(operation), freshness, metrics,
-                           symbol, depth, budget, limit)
+                           symbol, depth, budget, limit, include_related)
 
-        return _execute(operation, run)
+        return _answer(self.web, operation, run)
+
+
+def _answer(web, operation, run):
+    answer = _execute(operation, run)
+    if web:
+        from .registry import WEB_RESPONSE
+        answer["schema_version"] = WEB_RESPONSE
+    return answer
 
 
 class CodeMapBuilder(ABC):
     effects: tuple[str, ...] = ()
+    web = False
 
     def __init__(self, access: Access):
         self.access = access
@@ -130,7 +141,7 @@ class CodeMapBuilder(ABC):
                 raise MapError("confirmation_required", 2)
             return self._write(operation)
 
-        return _execute(operation, run)
+        return _answer(self.web, operation, run)
 
 
 def suggest(reader: CodeMapReader, symbol: str) -> dict:

@@ -7,11 +7,11 @@ import os
 
 from ..core import utc
 from ..output import OutputError
-from .api import Access, CodeMapBuilder, CodeMapReader, Extractor, INDEX, MapError, Observer, response
+from .api import Access, CodeMapBuilder, CodeMapReader, Extractor, MapError, Observer, response
 from .files import MAX_INDEX, inventory, locations, observe
 from .format import canonical, decode, encode
 from .graph import project
-from .python import PythonExtractor
+from .registry import Registry, key
 from .storage import current, publish, vacant
 
 
@@ -51,16 +51,18 @@ def _verify(scope, observer, snapshot, metrics):
 class LocalReader(CodeMapReader):
     effects = ("read",)
 
-    def __init__(self, access: Access, *, observer: Observer = observe, versions=None):
+    def __init__(self, access: Access, *, observer: Observer = observe, versions=None, extractors=None):
         super().__init__(access)
         self.observer = observer
-        self.versions = versions if versions is not None else {".py": PythonExtractor.version}
+        self.registry = Registry(extractors, versions)
+        self.versions = self.registry.versions
+        self.web = self.registry.web
 
     def _load(self, verify):
         with _local_errors():
             scope = self.access.scope
             identity, _ = locations(scope)
-            snapshot = decode(current(scope.index), identity, self.versions)
+            snapshot = decode(current(scope.index), identity, self.versions, self.registry.index)
             metrics = _metrics()
             freshness = "unchecked"
             if verify:
@@ -72,21 +74,23 @@ class LocalReader(CodeMapReader):
         self.authorize()
         snapshot, _, _ = self._load(False)
         self.authorize()
-        return MemoryReader(self.access, encode(snapshot), self.observer, versions=self.versions)
+        return MemoryReader(self.access, encode(snapshot), self.observer, versions=self.versions,
+                            extractors="web" if self.web else None)
 
 
 class MemoryReader(CodeMapReader):
     effects = ("read",)
 
-    def __init__(self, access: Access, raw: bytes, observer: Observer = observe, *, versions=None):
+    def __init__(self, access: Access, raw: bytes, observer: Observer = observe, *, versions=None,
+                 extractors=None):
         super().__init__(access)
         self.authorize()
         self._scope = access.scope
         with _local_errors():
             identity, _ = locations(access.scope)
-        if versions is None:
-            versions = {".py": PythonExtractor.version}
-        self._snapshot = decode(raw, identity, versions)
+        registry = Registry(extractors, versions)
+        self.web = registry.web
+        self._snapshot = decode(raw, identity, registry.versions, registry.index)
         self.observer = observer
 
     def _load(self, verify):
@@ -107,12 +111,12 @@ def _facts(files, previous, extractors, metrics):
     for path, (size, digest, data) in files.items():
         old = previous.get(path)
         if old and (old["size"], old["digest"]) == (size, digest):
-            if old["state"] in ("analyzed", "error"):
+            if old["state"] in ("analyzed", "partial", "error"):
                 metrics["reused"] += 1
             file = old
         else:
             changes["added" if old is None else "modified"] += 1
-            extractor = extractors.get(os.path.splitext(path)[1])
+            extractor = extractors.get(key(path)) or extractors.get(os.path.splitext(path)[1])
             if data is None or b"\0" in data:
                 facts = dict(state="ignored", module=None, symbols=[], sites=[])
             elif extractor is None:
@@ -132,10 +136,11 @@ class LocalBuilder(CodeMapBuilder):
     effects = ("read", "write_index")
 
     def __init__(self, access: Access, *, observer: Observer = observe,
-                 extractors: dict[str, Extractor] | None = None, clock=lambda: datetime.now(UTC)):
+                 extractors: dict[str, Extractor] | str | None = None, clock=lambda: datetime.now(UTC)):
         super().__init__(access)
         self.observer, self.clock = observer, clock
-        self.extractors = extractors if extractors is not None else {".py": PythonExtractor()}
+        self.registry = Registry(extractors)
+        self.web = self.registry.web
 
     def _write(self, operation):
         with _local_errors():
@@ -144,19 +149,20 @@ class LocalBuilder(CodeMapBuilder):
     def _build(self, operation):
         scope = self.access.scope
         identity, parent = locations(scope)
-        versions = {ext: adapter.version for ext, adapter in self.extractors.items()}
+        versions, version = self.registry.versions, self.registry.index
         previous, old = None, {}
         if operation == "build":
             vacant(scope.index)
         else:
             previous = current(scope.index)
-            old = decode(previous, identity, versions)
+            old = decode(previous, identity, versions, version)
         self.authorize(operation)
+        extractors = self.registry.prepare(scope.root, identity["exclude"])
         position = _position(scope, identity, self.observer)
         metrics = _metrics()
         files, exclusions = inventory(scope, identity["exclude"], metrics)
         by_path = {f["path"]: f for f in old.get("files", [])}
-        facts, changes = _facts(files, by_path, self.extractors, metrics)
+        facts, changes = _facts(files, by_path, extractors, metrics)
 
         def guard():
             self.authorize(operation)
@@ -166,11 +172,11 @@ class LocalBuilder(CodeMapBuilder):
 
         changed = not old or not _matches(old, position, files, exclusions)
         if changed:
-            snapshot = dict(version=INDEX, scope=position, extractors=versions,
+            snapshot = dict(version=version, scope=position, extractors=versions,
                             built_at=utc(self.clock()).isoformat(), files=facts,
                             excluded=sum(exclusions.values()), exclusions=exclusions)
             raw = encode(snapshot)
-            decode(raw, identity, versions)
+            decode(raw, identity, versions, version)
 
             def verify_sources():
                 guard()

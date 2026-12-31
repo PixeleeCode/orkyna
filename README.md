@@ -7,6 +7,7 @@ Le [guide de conception de la Clean Agent Architecture (CAA)](docs/architecture/
 explique comment isoler ce qui dépend du fournisseur. Il se lit sans installation.
 Avec [Orkyna Map](docs/contracts/codemap.md), on peut aussi repérer les
 appelants d’une méthode Python et choisir les fichiers à ouvrir dans un projet local.
+L’extension facultative `web` ajoute PHP, JavaScript, TypeScript et Vue 3.
 
 ## Essayer avec la wheel locale
 
@@ -136,6 +137,41 @@ candidat à examiner. La carte ne prouve aucune couverture effective.
 Le [contrat Map](docs/contracts/codemap.md) précise les exclusions, les
 droits de l’hôte et les codes de sortie. Pour s’en passer, omettre `map`.
 On peut alors retirer uniquement son fichier `boutique.map.json`.
+
+### Suivre un parcours PHP et Vue
+
+La configuration par défaut reste Python seul. Pour le parcours web, installer
+l’extra dans un environnement isolé, avec les [cinq wheels compatibles](docs/provenance.md#f10--cartographie-web)
+déjà réunies dans `wheels/`. Depuis le dossier contenant la wheel Orkyna,
+en shell POSIX, adapter `projet` à un dossier de confiance existant.
+
+```sh
+essai="$(mktemp -d)"
+python3 -m venv "$essai/venv"
+py="$essai/venv/bin/python"
+if [ -d "$essai/venv/Scripts" ]; then py="$essai/venv/Scripts/python.exe"; fi
+"$py" -m pip install --no-index --find-links "$PWD/wheels" "$PWD/orkyna-0.0.0-py3-none-any.whl[web]"
+projet="$PWD/Boutique web"
+carte_web() {
+  action="$1"
+  shift
+  "$py" -I -B -m orkyna map "$action" --project boutique --root "$projet" \
+    --index "$essai/web.json" --extractors web "$@"
+}
+carte_web build --write-index
+carte_web status --mode mentor --verify
+carte_web find --symbol total
+carte_web impact --symbol 'App\Facturation\Tarif::total' --include-related --depth 8 --verify
+carte_web workset --symbol Devis --include-related --depth 8 --mode mentor --json
+carte_web update --write-index
+```
+
+Dans la [boutique de recette](docs/contracts/codemap.md#parcours-web-f10),
+`DevisController::lire` appelle la méthode PHP. La requête JS et la route
+partagent la méthode GET et le chemin `/api/total`. Cette hypothèse permet de
+remonter au clic dans `Devis.vue` sans prouver qu’une requête a eu lieu.
+`--include-related` ajoute ces preuves à part. Pour reprendre la carte Python,
+reprendre son chemin d’index v1 et omettre les deux options web.
 
 ## Contribuer depuis les sources ou l’archive source
 
@@ -424,6 +460,25 @@ Cette étape reste extérieure à `unittest` et aux processus CLI.
 python3 -B tools/check_distribution.py
 ```
 
+Pour tester F10, préparer séparément les wheels adaptées à l’interpréteur
+comme dans la [CI](.github/workflows/tests.yml). Depuis la racine des sources,
+dans un environnement de construction isolé, la suite et les installations
+suivantes fonctionnent hors ligne.
+
+```sh
+python3 -m pip install --no-index --find-links "$PWD/wheels" \
+  tree-sitter==0.25.2 tree-sitter-php==0.24.1 tree-sitter-javascript==0.25.0 \
+  tree-sitter-typescript==0.23.2 tree-sitter-html==0.23.2
+ORKYNA_REQUIRE_WEB=1 PYTHONPATH=src python3 -B -m unittest discover -s tests -v
+python3 -B tools/check_distribution.py --web-wheels "$PWD/wheels"
+PYTHONPATH=src python3 -B tools/measure_codemap_web.py
+```
+
+Le socle sans extra signale les essais web ignorés. La recette web exige les
+quatre langages dans la suite extraite et rejoue le trajet dans chacune des
+deux installations. Les analyseurs ne sont nécessaires qu’à la construction
+et à l’actualisation d’une carte web.
+
 Pour conserver les deux fichiers, utiliser une **copie propre** ou une
 extraction neuve, sans ancien `build/` ou `dist/`. Le backend peut créer
 des fichiers de travail dans cette copie. L’archive seule permet aussi de
@@ -452,7 +507,7 @@ Avec `PYTHONPATH=src` seul, utiliser directement le projet de la racine.
 | [Memory](docs/contracts/memory.md) | API Python et `InMemoryStore` | Reçus et réconciliation testés sur le même objet éphémère. Aucun format persistant validé. |
 | [History](docs/contracts/history.md) | `LocalStore` v1 | Captures, vérification et restauration confirmée sur arbres jetables. Anciens magasins et reprise après redémarrage non vérifiés. |
 | [Coordination](docs/contracts/workflow.md) et [reprise](docs/contracts/recovery.md) | F06 et F07, restitution `version=1` | Huit simulations, état en mémoire. Une observation de l’arbre ne confirme pas une publication History. Recontrôler l’autorisation avant toute reprise. |
-| [Map](docs/contracts/codemap.md) | CLI `map` et API Python, `orkyna.map.index/1` et `orkyna.map.response/1` | Inventaire local, extraction Python UTF-8, liens statiques et requêtes bornées. Ni service, ni actualisation automatique. |
+| [Map](docs/contracts/codemap.md) | CLI `map` et API Python, index et réponses v1 (Python) ou v2 (web) | Inventaire local, liens statiques et requêtes bornées. Ni service, ni actualisation automatique. |
 
 Ces constats ne garantissent pas la stabilité des interfaces. Pour signaler
 une dépréciation, préciser dans le contrat et les notes de version la surface

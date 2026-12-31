@@ -1,5 +1,6 @@
-"""Recette F08 et F09 hors ligne, avec setuptools préinstallé."""
+"""Recette F08 à F10 hors ligne, avec setuptools préinstallé."""
 
+import argparse
 from configparser import ConfigParser
 from datetime import UTC, datetime, timedelta
 from email.parser import BytesParser
@@ -18,6 +19,8 @@ from zipfile import ZipFile
 ROOT = Path.cwd()
 PYTHON = Path(sys.executable)
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+WEB = {"tree-sitter==0.25.2", "tree-sitter-php==0.24.1", "tree-sitter-javascript==0.25.0",
+       "tree-sitter-typescript==0.23.2", "tree-sitter-html==0.23.2"}
 SAMPLE = {
     "catalog/roles/triage.md", "examples/sample/orkyna.toml", "examples/sample/profiles.toml",
     "examples/sample/direct.json", "examples/sample/envelope.json",
@@ -67,7 +70,8 @@ def source_files():
     names = SAMPLE | {"LICENSE", "README.md", "pyproject.toml", "MANIFEST.in",
                       "tools/check_distribution.py", "docs/architecture/caa.md",
                       "docs/provenance.md", "tests/offline.py", "tests/codemap_fixture.py",
-                      "tools/measure_codemap.py"}
+                      "tools/measure_codemap.py", "tools/measure_codemap_web.py",
+                      "tests/codemap_web_fixture.py"}
     names.update("tests/fixtures/" + Path(n).name for n in PROFILES.values())
     for pattern in ("src/orkyna/*.py", "src/orkyna/history/*.py", "src/orkyna/memory/*.py",
                     "src/orkyna/workflow/*.py", "src/orkyna/codemap/*.py",
@@ -100,7 +104,9 @@ def metadata(files, meta, entry, license_file):
                 "Summary": PROJECT["description"]}
     for field, value in expected.items():
         require(info.get_all(field) == [value], f"Métadonnée incorrecte — {field}")
-    require("Requires-Dist" not in info, "Dépendance d’exécution inattendue")
+    require(info.get_all("Provides-Extra") == ["web"], "Extra inattendu")
+    require(sorted(info.get_all("Requires-Dist", [])) ==
+            sorted(dep + '; extra == "web"' for dep in WEB), "Dépendance d’exécution inattendue")
     config = ConfigParser()
     config.read_string(files[entry].decode())
     require(dict(config["console_scripts"]) == {"orkyna": "orkyna.cli:main"}, "Point d’entrée")
@@ -110,7 +116,8 @@ def metadata(files, meta, entry, license_file):
 
 def extract_sdist(archive, target, sources):
     extra = {"PKG-INFO", "setup.cfg"} | {EGG + n for n in (
-        "PKG-INFO", "SOURCES.txt", "dependency_links.txt", "entry_points.txt", "top_level.txt")}
+        "PKG-INFO", "SOURCES.txt", "dependency_links.txt", "entry_points.txt", "top_level.txt",
+        "requires.txt")}
     expected = sources.keys() | extra
     dirs = {str(d) for n in expected for d in PurePosixPath(PREFIX, n).parents if d.parts}
     files = {}
@@ -251,7 +258,57 @@ def exercise_map(work, cwd, cli, env):
     return results
 
 
-def exercise(work, wheel, sources, reports):
+def exercise_web(work, cwd, cli, env, enabled):
+    sys.path.insert(0, str(ROOT / "tests"))
+    try:
+        from codemap_web_fixture import CONTROLLER, PRICE, boutique, switch
+    finally:
+        sys.path.pop(0)
+    root = boutique(work / "Boutique web")
+    index = work / "carte-web.json"
+    results = []
+
+    def invoke(action, *args, code=0):
+        data = json.loads(run(cwd, env, cli, "map", action, "--project", "boutique", "--root",
+                              root, "--index", index, "--extractors", "web", "--json", *args, code=code))
+        require(data["code"] == code and data["schema_version"] == "orkyna.map.response/2", action)
+        if data["scope"]:
+            data.pop("built_at")
+            data["scope"].pop("worktree")
+            data["scope"]["declared"].pop("root_id")
+        results.append(data)
+        return data
+
+    if not enabled:
+        require(invoke("build", "--write-index", code=1)["reason"] == "web_unavailable"
+                and not index.exists(), "Le socle a chargé une grammaire")
+        return results
+    built = invoke("build", "--write-index")
+    require(built["coverage"]["analyzed"] == 9 and built["coverage"]["excluded"] == 1, "Couverture F10")
+    require(invoke("status", "--verify")["freshness"] == "fresh", "Vérification F10")
+    require(invoke("find", "--symbol", "total")["results"]["total"] == 3, "Homonymes F10")
+    args = ("--symbol", PRICE, "--depth", "8", "--include-related", "--verify")
+    result = invoke("impact", *args)["results"]
+    require([h["symbol"]["name"] for h in result["callers"]] == [CONTROLLER], "Appel PHP")
+    component = result["related"][-1]
+    require(component["symbol"]["name"] == "Devis" and component["certainty"] == "hypothesis"
+            and [e["line"] for e in component["proof"]] == [9, 2, 4, 9, 3]
+            and component["proof"][1]["route"]["line"] == 7, "Trajet Vue vers PHP")
+    require(invoke("workset", *args, "--limit", "2", "--mode", "mentor")["truncated"], "Limite F10")
+    require(not invoke("update", "--write-index")["results"]["published"], "Réécriture F10")
+    before = index.read_bytes()
+    switch(root)
+    require(invoke("update", "--mode", "mentor", "--write-index", code=2)["reason"] == "mode_denied"
+            and before == index.read_bytes(), "Mentor F10")
+    require(invoke("status", "--verify", code=1)["reason"] == "stale", "Dérive F10")
+    require(invoke("update", "--write-index")["metrics"]["analyzed"] == 1, "Mise à jour F10")
+    require(not invoke("impact", *args)["results"]["related"], "Ancien lien HTTP F10")
+    require(not list(cwd.iterdir()), "Effet de Map web dans le répertoire courant")
+    print(f"{work.name} — PHP, JS, TS, Vue, hypothèse, dérive et refus Mentor conformes")
+    return results
+
+
+def exercise(work, wheel, sources, reports, web_wheels):
     work.mkdir()
     # Les outils d’installation peuvent initialiser leurs propres caches sous Linux.
     # Contrôler Orkyna avec un profil neuf, sans effacer les traces de la préparation.
@@ -266,8 +323,9 @@ def exercise(work, wheel, sources, reports):
     folder = venv / ("Scripts" if windows else "bin")
     python = folder / ("python.exe" if windows else "python")
     cli = folder / ("orkyna.exe" if windows else "orkyna")
+    install = ("--find-links", web_wheels, f"{wheel}[web]") if web_wheels else ("--no-deps", wheel)
     run(cwd, setup, python, "-I", "-B", "-m", "pip", "install", "--no-index",
-        "--no-deps", "--no-cache-dir", wheel)
+        "--no-cache-dir", "--only-binary=:all:", *install)
     print(f"{work.name} — entrées du profil des outils après venv {after_venv}, "
           f"après pip {len(list(setup_home.iterdir()))}")
     clients = (Path(setup[key]) for key in ("CODEX_HOME", "COPILOT_HOME"))
@@ -282,6 +340,7 @@ def exercise(work, wheel, sources, reports):
     require(help_text == run(cwd, env, python, "-I", "-B", "-X", "utf8", "-m", "orkyna", "--help"),
             "Interfaces CLI différentes")
     map_results = exercise_map(work, cwd, cli, env)
+    map_results.extend(exercise_web(work, cwd, cli, env, bool(web_wheels)))
     project = ("--project", "sample")
     direct = (*project, "--reader", "direct")
 
@@ -352,10 +411,20 @@ def exercise(work, wheel, sources, reports):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--web-wheels", type=Path, help="Répertoire local des cinq wheels web")
+    options = parser.parse_args()
+    wheels = options.web_wheels and options.web_wheels.resolve(strict=True)
+    if wheels:
+        require(wheels.is_dir(), "Répertoire de wheels absent")
+    else:
+        print("Socle seul — recette web non exécutée, fournir --web-wheels pour F10")
     with TemporaryDirectory(prefix="orkyna-") as tmp:
         work = Path(tmp).resolve()
         env = environment(work)
         source_env = dict(env, PYTHONPATH="src")
+        if wheels:
+            source_env["ORKYNA_REQUIRE_WEB"] = "1"
         sources = source_files()
         copy = work / "sources"
         write_files(copy, sources)
@@ -381,8 +450,8 @@ def main():
               f"suite du sdist réussie ({skipped} ignorés)")
         rebuilt = build(extracted, env, "wheel", work / "reconstruction")
         require(contents == check_wheel(rebuilt, sources), "Contenus des wheels différents")
-        first = exercise(work / "directe", direct, sources, reports)
-        second = exercise(work / "reconstruite", rebuilt, sources, reports)
+        first = exercise(work / "directe", direct, sources, reports, wheels)
+        second = exercise(work / "reconstruite", rebuilt, sources, reports, wheels)
         require(first == second, "Résultats différents entre installations")
 
 

@@ -5,4 +5,5 @@ include docs/contracts/profiles.md docs/contracts/reading.md docs/contracts/reco
 include docs/contracts/v1.md docs/contracts/workflow.md
 include docs/contracts/codemap.md
 include tests/offline.py tests/codemap_fixture.py tools/measure_codemap.py
+include tests/codemap_web_fixture.py tools/measure_codemap_web.py
 include tests/fixtures/orkyna-triage.toml tests/fixtures/orkyna-triage.agent.md

@@ -1,9 +1,11 @@
-# Orkyna Map · F09
+# Orkyna Map · F09 et F10
 
 Une carte locale aide à choisir les sources à lire avant de modifier un
 symbole. Chaque consultation utilise un instantané existant. L’absence de
 résultat laisse ouverte la possibilité d’un impact, en particulier si la
 couverture est partielle. Aucune commande ne lance le projet, Git ou un test.
+Les sections F09 décrivent la configuration Python par défaut. La
+[configuration web](#parcours-web-f10) ajoute ses propres formats et relations.
 
 ## Essayer la carte
 
@@ -68,7 +70,7 @@ de la définition et remonte les appels, une seule visite par symbole.
 appelant → appelé. Une limite de profondeur ou de budget laisse `total=null`.
 La réduction de la liste à afficher conserve un total déjà calculé.
 
-Le champ `schema_version` vaut `orkyna.map.response/1`. Les quatre axes
+Par défaut, le champ `schema_version` vaut `orkyna.map.response/1`. Les quatre axes
 suivants se lisent séparément.
 
 * `allowed` donne la décision sur la demande. `operation`, `reason` et `code`
@@ -279,6 +281,151 @@ Il doit émettre le même contrat de faits localisés, sans exécuter le projet,
 puis passer les tests de résolution, de droits et de distribution. Un outil
 tiers qui écrit à la consultation doit être réservé à une construction
 autorisée ou exposer un instantané strictement lisible.
+
+## Parcours web F10
+
+Les six opérations acceptent `--extractors web` pour activer Python, PHP,
+JavaScript, TypeScript et Vue ensemble. L’extra [documenté avec ses
+licences](../provenance.md#f10--cartographie-web) est requis pour les deux
+opérations d’écriture. Les imports de grammaires viennent après le contrôle
+du mandat et de la confirmation. Une bibliothèque absente donne
+`web_unavailable`, une version ou une interface incompatible donne
+`web_incompatible` (code 1, aucune publication). Choisir un environnement
+isolé en dehors de la racine analysée. Aucun chargement de code du projet,
+de Composer, du compilateur Vue ou d’un outil JS. Les consultations fonctionnent
+sans les cinq paquets, y compris avec `--verify`.
+
+### Rejouer la boutique
+
+Depuis les sources avec les bibliothèques installées, en shell POSIX,
+garder le dossier temporaire hors de la boutique.
+
+```sh
+export PYTHONPATH="$PWD/src:$PWD/tests" PYTHONDONTWRITEBYTECODE=1
+export work="$(mktemp -d)"
+python3 -B -c 'from pathlib import Path; import os; from codemap_web_fixture import boutique; boutique(Path(os.environ["work"]) / "Boutique web")'
+carte_web() {
+  op="$1"
+  shift
+  python3 -B -m orkyna map "$op" --project boutique --root "$work/Boutique web" \
+    --index "$work/web.json" --extractors web --json "$@"
+}
+cible='App\Facturation\Tarif::total'
+carte_web build --write-index
+carte_web status --mode mentor --verify
+carte_web find --symbol total
+carte_web impact --symbol "$cible" --depth 8 --verify
+carte_web impact --symbol "$cible" --include-related --depth 8 --verify
+carte_web impact --symbol Devis --include-related --depth 8 --verify
+carte_web workset --symbol "$cible" --include-related --depth 8 --limit 2 --mode mentor
+carte_web update --write-index
+```
+
+Le même lecteur peut être utilisé depuis Python. Ici, `work` est le
+répertoire de l’exemple précédent.
+
+```python
+import os
+from pathlib import Path
+from orkyna.codemap import Access, Scope, LocalBuilder, LocalReader
+
+work = Path(os.environ["work"]).resolve()
+scope = Scope("boutique", work / "Boutique web", work / "web.json")
+access = Access(scope, frozenset({"read", "verify"}))
+reader = LocalReader(access, extractors="web")
+result = reader.freeze().query("impact", symbol=r"App\Facturation\Tarif::total",
+                               depth=8, include_related=True, verify=True)
+print(result["results"]["related"])
+```
+
+Pour construire en Python, utiliser `LocalBuilder(access, extractors="web")`
+avec un mandat local accordant `verify` et `build`, puis
+`write("build", write_index=True)` sur une destination neuve. Pour actualiser,
+accorder `read`, `verify`, `update`. Les lecteurs locaux et mémoire emploient
+le même registre. `suggest` reste en lecture simple. Entre deux dépôts,
+`hypothesis` exige deux lecteurs autorisés avant toute lecture et laisse
+les cartes séparées. Aucun rapprochement HTTP ne traverse les portées.
+
+### Lire la preuve
+
+| Distance depuis la méthode | Fichier et ligne du site | Interprétation |
+| --- | --- | --- |
+| 0 | `backend/Facturation/Tarif.php:4` | Définition PHP distincte de `App\Port\Tarif::total` et `temoin.total` |
+| 1 | `backend/DevisController.php:9` | `Prix::total` dans `lire`, alias importé ligne 3. Seul appelant PHP sur ce jeu. |
+| 2 | `front/http.js:2` et `backend/DevisController.php:7` | `fetch` et attribut Symfony concordent sur `GET /api/total`. Hypothèse HTTP. |
+| 3 | `front/devis.ts:4` | `lire` importé ligne 2 appelle la fonction JS `requete`. L’import de type ligne 1 reste distinct. |
+| 4 | `front/Devis.vue:9` | `charger` appelle `chargerTotal`, importé ligne 7. |
+| 5 | `front/Devis.vue:3` | Le clic est lié à `charger`. Aucune observation d’exécution. |
+
+La boutique initiale ne contient aucun test. L’essai T28 ajoute un test
+PHPUnit candidat. La liaison de `LignePrix` aux lignes 2 et 6 est visible
+depuis `Devis` et reste indépendante du chemin vers la méthode.
+
+`results.callers` conserve les appels résolus. Avec `--include-related`
+sur `impact` ou `workset`, `results.related` contient les autres symboles
+ou fichiers accessibles par les relations de code, de type, de template
+ou de transport. Les imports, exports et définitions restent des preuves
+directes, sans raccourci de parcours. Les deux sens sont explorés séparément
+en largeur. `direction` décrit le parcours. Chaque arête de `proof` conserve
+le sens source vers cible, son site, son éventuel alias et la chaîne `via`
+des exports. Une arête `http` et tous les chemins qui la traversent ont
+`certainty="hypothesis"`. Une réponse statique ne prouve ni le départ de
+la requête ni son arrivée. Les appelants sont prioritaires dans le budget
+commun. Pour `workset`, les fichiers des deux listes partagent la limite,
+sans répéter le fichier de définition. `total` porte sur le parcours
+d’appels. Vérifier `truncated` et `limits` avant toute conclusion.
+
+### Contrat de données et limites
+
+La carte web porte `orkyna.map.index/2` et ses réponses
+`orkyna.map.response/2`. Le registre versionne extracteurs, bibliothèques,
+résolution et options. Tout changement incompatible donne `rebuild_required`.
+Créer explicitement une nouvelle carte ailleurs. Omettre `--extractors web`
+et reprendre le chemin v1 pour revenir à Python seul, sans migration.
+Les identifiants web dépendent du langage, fichier, nom, genre, parent et
+site. Chercher par identifiant, nom court ou nom qualifié
+(`front/devis.ts::chargerTotal`, `Devis::charger`). Les emplacements
+comptent les lignes dès 1 et les colonnes en octets UTF-8 dès 0, dans
+le fichier original. Les identifiants ne sont comparables que dans leur
+portée et leur instantané.
+
+| Surface | Cas pris en charge | Limites du pilote |
+| --- | --- | --- |
+| PHP | Pages mixtes, namespaces, fonctions, classes, propriétés, interfaces, traits, héritage, `use` et `use function`, alias, `new`, appels statiques, `$this`, paramètre concret ou service promu, inclusion littérale relative | Pas de conteneur, de choix d’implémentation, de dispatch magique ou de suivi général du flot. Imports groupés et réaffectations complexes hors couverture. |
+| JS | `.js`, `.mjs`, `.cjs`, fonctions, flèches liées, classes, méthodes, masquage local, imports et exports ES, réexports explicites, `require` et `module.exports` simples | Pas de bundler, résolution de paquet, export étoile, chargement calculé ou exécution de code. |
+| TS | `.ts`, interfaces, alias, enums, signatures, surcharges avec un corps, `implements`, `import type` et `export type` | Les déclarations `.d.ts` ne fournissent aucun appelant exécutable. Pas de TSX, d’inférence générale ou de compilation. |
+| Vue 3 | `.vue`, template seul, scripts JS ou TS, script setup, double script de même langage, Options API simple, `components`, `methods`, `this`, props et événements simples, PascalCase et kebab-case, `v-for`, handlers et appels simples | Styles, commentaires et blocs personnalisés ignorés. Préprocesseurs, `src`, `:is`, fonctions de rendu et macros complexes hors couverture. |
+| HTTP | `fetch` local et attribut Symfony `Route` importé ou qualifié, méthode et chemin uniques, préfixe de classe statique | Aucun hôte, paramètre, URL calculée, doublon compatible ou préfixe dynamique. Deux chemins publics de recette en clair. Les autres chemins admissibles sont comparés par empreinte et masqués dans les réponses. |
+
+Les [résolveurs](../../src/orkyna/codemap/web_resolve.py) utilisent les
+seules déclarations inventoriées. Un chemin JS relatif avec extension est
+exact. Sans extension, essayer les six suffixes JS, TS, `.d.ts`, Vue et
+les mêmes suffixes sur `index`. Toute pluralité reste ambiguë. Les seuls
+réglages exploités sont deux fichiers JSON stricts à la racine, dans la
+portée autorisée. `composer.json` peut départager des classes déjà observées
+avec `autoload.psr-4` et des répertoires relatifs simples. Dans
+`tsconfig.json`, seul `compilerOptions.paths` avec `"@/*": ["src/*"]`
+ou une autre cible relative unique est exploité, avec `baseUrl` local
+facultatif, sans `extends`. Aucun sens implicite de `@`. Le changement
+d’un réglage ou d’une déclaration recalcule les liens des consommateurs
+sans réextraire leurs octets inchangés.
+
+Les bornes F09 restent actives. Par fichier web, au plus 25 000 nœuds
+syntaxiques, 128 niveaux, 4 096 symboles et sites cumulés et 16 diagnostics.
+Les expressions de template sont limitées à 2 048 octets. La résolution
+d’exports borne la chaîne à 16 étapes (`resolution`). Les listes de résultats web ont un
+budget cumulé de 1 Mio de JSON (`output`). Les limites locales, erreurs de
+syntaxe et blocs non interprétés apparaissent dans `status`.
+`coverage.by_language` distingue analyses complètes, partielles, ignorées,
+sans extracteur et en erreur. `coverage.partials` compte les fichiers
+partiels en plus des autres états. Un état `fresh` n’implique pas que
+l’analyse est complète. Une erreur de syntaxe écarte les anciens faits.
+
+Pour mesurer les quatre opérations sur une nouvelle copie de la boutique,
+exécuter `PYTHONPATH=src python3 -B tools/measure_codemap_web.py`.
+Les relations attendues correspondent aux cinq sites du tableau. La durée
+inclut le chargement des bibliothèques au premier appel. Ces mesures
+locales ne mesurent ni gain de temps humain ni économie de jetons.
 
 ## Reproduire les mesures
 
