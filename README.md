@@ -8,6 +8,8 @@ explique comment isoler ce qui dépend du fournisseur. Il se lit sans installati
 Avec [Orkyna Map](docs/contracts/codemap.md), on peut aussi repérer les
 appelants d’une méthode Python et choisir les fichiers à ouvrir dans un projet local.
 L’extension facultative `web` ajoute PHP, JavaScript, TypeScript et Vue 3.
+L’extension [`mcp`](docs/contracts/mcp.md) donne à un client MCP quatre
+outils de consultation d’une carte existante sur les flux standard.
 
 ## Essayer avec la wheel locale
 
@@ -172,6 +174,34 @@ partagent la méthode GET et le chemin `/api/total`. Cette hypothèse permet de
 remonter au clic dans `Devis.vue` sans prouver qu’une requête a eu lieu.
 `--include-related` ajoute ces preuves à part. Pour reprendre la carte Python,
 reprendre son chemin d’index v1 et omettre les deux options web.
+
+### Interroger une carte depuis un agent
+
+Avec la wheel locale et les dépendances préparées dans `wheels/`, installer
+l’extra dans un environnement isolé. Pour la boutique Python ci-dessus,
+construire la carte une seule fois dans une destination neuve. Si elle existe
+déjà, passer directement à `mcp serve`.
+
+```sh
+python3 -m pip install --no-index --find-links "$PWD/wheels" "$PWD/orkyna-0.0.0-py3-none-any.whl[mcp]"
+python3 -B -m orkyna map build --project boutique --root "$projet" --index "$index" --write-index
+python3 -B -m orkyna mcp serve --project boutique --root "$projet" --index "$index" --allow-verify
+```
+
+Le client lance cette dernière commande en sous-processus. Après négociation,
+`tools/list` annonce `orkyna_map_status`, `orkyna_map_find`, `orkyna_map_impact`
+et `orkyna_map_workset`. Pour savoir quels fichiers examiner avant de modifier
+`boutique.prix.Tarif.valider`, appeler `orkyna_map_workset` avec ce `symbol`,
+`limit=2` et `verify=true`. Sur la boutique de recette, `boutique/devis.py`
+et `boutique/commande.py` sont retenus, avec `truncated=true`.
+
+La lecture rapide renvoie `unchecked`. Une vérification nécessite
+`--allow-verify` et peut relire les sources. Si elle renvoie `stale`, aucune
+ancienne preuve n’est transmise. Revenir aux commandes `map status --verify`
+et `map update --write-index` avec la même portée pour diagnostiquer et, si
+autorisé, actualiser la carte. Pour une carte web, ajouter `--extractors web`.
+Le [contrat MCP](docs/contracts/mcp.md) détaille les erreurs, les deux
+révisions de protocole et le trajet PHP/Vue. Orkyna n’installe aucun agent.
 
 ## Contribuer depuis les sources ou l’archive source
 
@@ -479,6 +509,21 @@ quatre langages dans la suite extraite et rejoue le trajet dans chacune des
 deux installations. Les analyseurs ne sont nécessaires qu’à la construction
 et à l’actualisation d’une carte web.
 
+Pour F11, suivre la [préparation des wheels](docs/contracts/mcp.md#préparer-puis-lancer).
+Depuis les sources, avec setuptools et les extensions correspondantes déjà
+installées dans l’environnement de construction, choisir la commande de
+recette adaptée. Les installations de contrôle restent isolées et hors ligne.
+
+```sh
+ORKYNA_REQUIRE_MCP=1 PYTHONPATH=src python3 -B -m unittest discover -s tests -p 'test_mcp*.py' -v
+python3 -B tools/check_distribution.py --mcp-wheels "$PWD/wheels"
+python3 -B tools/check_distribution.py --mcp-wheels "$PWD/wheels" --web-wheels "$PWD/wheels"
+```
+
+Chaque recette MCP exige une session stdio avec chaque révision depuis
+un répertoire vide pour les deux wheels. La recette combinée construit la
+carte web séparément et la relit aussi avec MCP seul, sans les grammaires.
+
 Pour conserver les deux fichiers, utiliser une **copie propre** ou une
 extraction neuve, sans ancien `build/` ou `dist/`. Le backend peut créer
 des fichiers de travail dans cette copie. L’archive seule permet aussi de
@@ -499,7 +544,7 @@ Avec `PYTHONPATH=src` seul, utiliser directement le projet de la racine.
 | Surface | Version ou format | Portée des vérifications |
 | --- | --- | --- |
 | Distribution | `orkyna 0.0.0` de développement, Python ≥ 3.11, bibliothèque standard à l’exécution | F09 essayé localement sous Windows sur les sources avec 3.11.9 et 3.12.14. Archive et deux installations avec 3.12.14 et setuptools 84.2.1. |
-| CI Linux | Matrice 3.11 et 3.12 | La recette de distribution inclut F09. Son exécution distante sur ces changements reste à vérifier. |
+| CI Linux | Matrice 3.11 et 3.12 | Socle, `web`, `mcp` et `web,mcp`. L’exécution distante de F11 reste à vérifier. |
 | CLI | `orkyna` et `python3 -m orkyna`, `sample`, `doctor`, `inspect-issue`, `triage`, `render` | Installations locales, code 0 en cas de succès, 2 pour un refus, 1 pour une dérive de `render --check`. |
 | [Projet](docs/contracts/v1.md) et [lecture](docs/contracts/reading.md) | TOML J0 sans version ou v1, direct historique ou avec ID, enveloppe historique ou v2 | Tests sur fichiers synthétiques. Le catalogue local de `sample` associe `T1` à `Bug`. |
 | [Profils](docs/contracts/profiles.md) | `profiles.toml` v1, Codex TOML et Copilot `.agent.md` | Comparaison aux témoins F02. Découverte, interprétation et permissions dans les clients réels non vérifiées. |
@@ -508,6 +553,7 @@ Avec `PYTHONPATH=src` seul, utiliser directement le projet de la racine.
 | [History](docs/contracts/history.md) | `LocalStore` v1 | Captures, vérification et restauration confirmée sur arbres jetables. Anciens magasins et reprise après redémarrage non vérifiés. |
 | [Coordination](docs/contracts/workflow.md) et [reprise](docs/contracts/recovery.md) | F06 et F07, restitution `version=1` | Huit simulations, état en mémoire. Une observation de l’arbre ne confirme pas une publication History. Recontrôler l’autorisation avant toute reprise. |
 | [Map](docs/contracts/codemap.md) | CLI `map` et API Python, index et réponses v1 (Python) ou v2 (web) | Inventaire local, liens statiques et requêtes bornées. Ni service, ni actualisation automatique. |
+| [MCP](docs/contracts/mcp.md) | `orkyna mcp serve`, SDK 2.4.1, stdio `2025-11-25` et `2026-07-28` | Pilote indépendant sur boutiques fictives, projection `orkyna.mcp.map/1`. Aucun client IA réel qualifié. |
 
 Ces constats ne garantissent pas la stabilité des interfaces. Pour signaler
 une dépréciation, préciser dans le contrat et les notes de version la surface

@@ -12,6 +12,7 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
+mcp = ["mcp==2.4.1"]
 web = [
     "tree-sitter==0.25.2",
     "tree-sitter-php==0.24.1",
@@ -26,7 +27,7 @@ orkyna = "orkyna.cli:main"
 [tool.setuptools]
 include-package-data = false
 packages = [
-    "orkyna", "orkyna.codemap", "orkyna.history", "orkyna.memory", "orkyna.workflow",
+    "orkyna", "orkyna.codemap", "orkyna.history", "orkyna.memory", "orkyna.mcp_server", "orkyna.workflow",
     "orkyna._sample.catalog", "orkyna._sample.examples",
 ]
 

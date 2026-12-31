@@ -89,6 +89,9 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0] == "map":
         from .codemap.cli import main as map_main
         return map_main(argv[1:])
+    if argv and argv[0] == "mcp":
+        from .mcp_server.cli import main as mcp_main
+        return mcp_main(argv[1:])
     parser = argparse.ArgumentParser(prog="orkyna")
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("doctor", "inspect-issue", "triage"):
@@ -108,6 +111,7 @@ def main(argv: list[str] | None = None) -> int:
                                  help="Créer le projet fictif dans un nouveau dossier.")
     sample.add_argument("--out", required=True)
     commands.add_parser("map", help="Construire ou consulter une carte locale.")
+    commands.add_parser("mcp", help="Servir une carte en lecture seule sur stdio.")
     args = parser.parse_args(argv)
 
     if args.command == "sample":

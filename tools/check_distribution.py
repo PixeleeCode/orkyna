@@ -1,4 +1,4 @@
-"""Recette F08 à F10 hors ligne, avec setuptools préinstallé."""
+"""Recette F08 à F11 hors ligne, avec setuptools préinstallé."""
 
 import argparse
 from configparser import ConfigParser
@@ -21,6 +21,7 @@ PYTHON = Path(sys.executable)
 PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
 WEB = {"tree-sitter==0.25.2", "tree-sitter-php==0.24.1", "tree-sitter-javascript==0.25.0",
        "tree-sitter-typescript==0.23.2", "tree-sitter-html==0.23.2"}
+MCP = {"mcp==2.4.1"}
 SAMPLE = {
     "catalog/roles/triage.md", "examples/sample/orkyna.toml", "examples/sample/profiles.toml",
     "examples/sample/direct.json", "examples/sample/envelope.json",
@@ -71,10 +72,10 @@ def source_files():
                       "tools/check_distribution.py", "docs/architecture/caa.md",
                       "docs/provenance.md", "tests/offline.py", "tests/codemap_fixture.py",
                       "tools/measure_codemap.py", "tools/measure_codemap_web.py",
-                      "tests/codemap_web_fixture.py"}
+                      "tests/codemap_web_fixture.py", "tests/mcp_client.py"}
     names.update("tests/fixtures/" + Path(n).name for n in PROFILES.values())
     for pattern in ("src/orkyna/*.py", "src/orkyna/history/*.py", "src/orkyna/memory/*.py",
-                    "src/orkyna/workflow/*.py", "src/orkyna/codemap/*.py",
+                    "src/orkyna/workflow/*.py", "src/orkyna/codemap/*.py", "src/orkyna/mcp_server/*.py",
                     "tests/test*.py", "docs/contracts/*.md"):
         names.update(path.relative_to(ROOT).as_posix() for path in ROOT.glob(pattern))
     require(all((ROOT / n).resolve(strict=True) == ROOT / n for n in names), "Source redirigée")
@@ -104,9 +105,14 @@ def metadata(files, meta, entry, license_file):
                 "Summary": PROJECT["description"]}
     for field, value in expected.items():
         require(info.get_all(field) == [value], f"Métadonnée incorrecte — {field}")
-    require(info.get_all("Provides-Extra") == ["web"], "Extra inattendu")
-    require(sorted(info.get_all("Requires-Dist", [])) ==
-            sorted(dep + '; extra == "web"' for dep in WEB), "Dépendance d’exécution inattendue")
+    extras = {"web": WEB, "mcp": MCP}
+    require(sorted(info.get_all("Provides-Extra", [])) == sorted(extras), "Extra inattendu")
+    dependencies = info.get_all("Requires-Dist", [])
+    for extra, packages in extras.items():
+        marker = f'; extra == "{extra}"'
+        actual = [dep for dep in dependencies if dep.endswith(marker)]
+        require(sorted(actual) == sorted(dep + marker for dep in packages), f"Dépendances {extra}")
+    require(len(dependencies) == sum(map(len, extras.values())), "Dépendance d’exécution inattendue")
     config = ConfigParser()
     config.read_string(files[entry].decode())
     require(dict(config["console_scripts"]) == {"orkyna": "orkyna.cli:main"}, "Point d’entrée")
@@ -168,7 +174,7 @@ if 'run' in sys.argv:
     result = unittest.TextTestRunner().run(suite)
     if not result.wasSuccessful() or result.testsRun != len(names):
         sys.exit(1)
-    print(json.dumps([names, len(result.skipped)]))
+    print(json.dumps([names, [test.id() for test, _ in result.skipped]]))
 else:
     print(json.dumps(names))
 """
@@ -308,7 +314,72 @@ def exercise_web(work, cwd, cli, env, enabled):
     return results
 
 
-def exercise(work, wheel, sources, reports, web_wheels):
+def install_wheel(venv, cwd, setup, wheel, extras):
+    run(cwd, setup, PYTHON, "-I", "-B", "-m", "venv", venv)
+    folder = venv / ("Scripts" if os.name == "nt" else "bin")
+    python = folder / ("python.exe" if os.name == "nt" else "python")
+    cli = folder / ("orkyna.exe" if os.name == "nt" else "orkyna")
+    links = [arg for path in extras.values() for arg in ("--find-links", path)]
+    install = (*links, f"{wheel}[{','.join(extras)}]") if extras else ("--no-deps", wheel)
+    run(cwd, setup, python, "-I", "-B", "-m", "pip", "install", "--no-index",
+        "--no-cache-dir", "--only-binary=:all:", *install)
+    require(cli.is_file() and cli.resolve().is_relative_to(venv), "Exécutable hors environnement")
+    return python, cli
+
+
+def exercise_mcp(work, cwd, env, cli, wheel, extras, setup):
+    sys.path.insert(0, str(ROOT / "tests"))
+    try:
+        import codemap_fixture
+        import codemap_web_fixture
+        from mcp_client import python_recipe, session, web_recipe
+    finally:
+        sys.path.pop(0)
+    require("PYTHONPATH" not in env and not list(cwd.iterdir()), "Isolation MCP")
+    root = codemap_fixture.boutique(work / "Boutique MCP")
+    index = work / "mcp.json"
+    args = ("--project", "boutique", "--root", root, "--index", index)
+    command = (cli, "mcp", "serve", *args, "--allow-verify")
+    if "mcp" not in extras:
+        run(cwd, env, *command, code=2, reason="orkyna[mcp]")
+        require(not index.exists(), "Création MCP implicite")
+        return []
+    run(cwd, env, cli, "map", "build", *args, "--write-index")
+    original = tree(root), index.read_bytes()
+    results = []
+    for modern in (False, True):
+        with session(command, cwd, env, modern=modern) as client:
+            results.extend(python_recipe(client))
+        require(original == (tree(root), index.read_bytes()), "Modification de la carte MCP")
+    print(f"{work.name} — MCP installé, stdio 2025-11-25 et 2026-07-28")
+    if "web" in extras:
+        # La CLI avec grammaires reste l'unique auteur des deux cartes v2.
+        minimal = work / "lecture"
+        python, reader = install_wheel(minimal, cwd, setup, wheel, {"mcp": extras["mcp"]})
+        run(cwd, env, python, "-I", "-B", "-c", ORIGIN, minimal)
+        modules = [package.split("==")[0].replace("-", "_") for package in WEB]
+        run(cwd, env, python, "-I", "-B", "-c",
+            "import sys, importlib.util as u; assert not any(map(u.find_spec, sys.argv[1:]))", *modules)
+        for i, program in enumerate((reader, cli)):
+            root = codemap_web_fixture.boutique(work / f"Web MCP {i}")
+            index = work / f"web-mcp-{i}.json"
+            args = ("--project", "boutique", "--root", root, "--index", index, "--extractors", "web")
+            run(cwd, env, cli, "map", "build", *args, "--write-index")
+            original = index.read_bytes()
+
+            def update():
+                require(index.read_bytes() == original, "Écriture du serveur avant actualisation")
+                run(cwd, env, cli, "map", "update", *args, "--write-index")
+
+            with session((program, "mcp", "serve", *args, "--allow-verify"), cwd, env, modern=True) as client:
+                results.append(web_recipe(client, root, update))
+        require(results[-1] == results[-2], "Lecture MCP différente sans grammaires")
+        print(f"{work.name} — MCP web avec et sans grammaires, actualisation externe conforme")
+    require(not list(cwd.iterdir()), "Effet de MCP dans le répertoire courant")
+    return results
+
+
+def exercise(work, wheel, sources, reports, extras):
     work.mkdir()
     # Les outils d’installation peuvent initialiser leurs propres caches sous Linux.
     # Contrôler Orkyna avec un profil neuf, sans effacer les traces de la préparation.
@@ -317,30 +388,21 @@ def exercise(work, wheel, sources, reports, web_wheels):
     venv = work / "venv"
     cwd = work / "essai"
     cwd.mkdir()
-    run(cwd, setup, PYTHON, "-I", "-B", "-m", "venv", venv)
-    after_venv = len(list(setup_home.iterdir()))
-    windows = os.name == "nt"
-    folder = venv / ("Scripts" if windows else "bin")
-    python = folder / ("python.exe" if windows else "python")
-    cli = folder / ("orkyna.exe" if windows else "orkyna")
-    install = ("--find-links", web_wheels, f"{wheel}[web]") if web_wheels else ("--no-deps", wheel)
-    run(cwd, setup, python, "-I", "-B", "-m", "pip", "install", "--no-index",
-        "--no-cache-dir", "--only-binary=:all:", *install)
-    print(f"{work.name} — entrées du profil des outils après venv {after_venv}, "
-          f"après pip {len(list(setup_home.iterdir()))}")
+    python, cli = install_wheel(venv, cwd, setup, wheel, extras)
+    print(f"{work.name} — entrées du profil d’installation {len(list(setup_home.iterdir()))}")
     clients = (Path(setup[key]) for key in ("CODEX_HOME", "COPILOT_HOME"))
     require(not list(cwd.iterdir()) and not any(path.exists() for path in clients),
             "Création implicite à l’installation")
     env = environment(work)
     run(cwd, env, python, "-I", "-B", "-c", ORIGIN, venv)
-    require(cli.is_file() and cli.resolve().is_relative_to(venv), "Exécutable hors environnement")
     help_text = run(cwd, env, cli, "--help")
     require(all(command in help_text for command in
-                (b"sample", b"doctor", b"inspect-issue", b"triage", b"render", b"map")), "Aide incomplète")
+                (b"sample", b"doctor", b"inspect-issue", b"triage", b"render", b"map", b"mcp")), "Aide incomplète")
     require(help_text == run(cwd, env, python, "-I", "-B", "-X", "utf8", "-m", "orkyna", "--help"),
             "Interfaces CLI différentes")
     map_results = exercise_map(work, cwd, cli, env)
-    map_results.extend(exercise_web(work, cwd, cli, env, bool(web_wheels)))
+    map_results.extend(exercise_web(work, cwd, cli, env, "web" in extras))
+    map_results.extend(exercise_mcp(work, cwd, env, cli, wheel, extras, setup))
     project = ("--project", "sample")
     direct = (*project, "--reader", "direct")
 
@@ -413,24 +475,25 @@ def exercise(work, wheel, sources, reports, web_wheels):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--web-wheels", type=Path, help="Répertoire local des cinq wheels web")
+    parser.add_argument("--mcp-wheels", type=Path, help="Wheels locales du SDK MCP et de ses dépendances")
     options = parser.parse_args()
-    wheels = options.web_wheels and options.web_wheels.resolve(strict=True)
-    if wheels:
-        require(wheels.is_dir(), "Répertoire de wheels absent")
-    else:
-        print("Socle seul — recette web non exécutée, fournir --web-wheels pour F10")
+    extras = {key: path.resolve(strict=True) for key, path in
+              (("web", options.web_wheels), ("mcp", options.mcp_wheels)) if path}
+    require(all(path.is_dir() for path in extras.values()), "Répertoire de wheels absent")
+    require(__debug__, "Les assertions du pilote MCP doivent rester actives")
+    print("Configuration", " + ".join(extras) or "socle seul")
     with TemporaryDirectory(prefix="orkyna-") as tmp:
         work = Path(tmp).resolve()
         env = environment(work)
         source_env = dict(env, PYTHONPATH="src")
-        if wheels:
-            source_env["ORKYNA_REQUIRE_WEB"] = "1"
+        for name in extras:
+            source_env["ORKYNA_REQUIRE_" + name.upper()] = "1"
         sources = source_files()
         copy = work / "sources"
         write_files(copy, sources)
         write_files(copy, {n: MARKER for n in (
             ".env", ".git/config", ".codex/agents/prive.toml", ".github/agents/local.agent.md",
-            "src/orkyna/.env", "src/orkyna/codemap/prive.json",
+            "src/orkyna/.env", "src/orkyna/codemap/prive.json", "src/orkyna/mcp_server/prive.json",
             "src/orkyna/__pycache__/local.pyc", "catalog/roles/local.md",
             "examples/sample/local.json", "examples/sample/config.py", "examples/sample/base.sqlite",
             "tests/fixtures/local.toml", "catalog/roles/local.py", "examples/sample/jeton.txt",
@@ -445,13 +508,16 @@ def main():
         extract_sdist(archive, extracted, sources)
         tested, skipped = json.loads(run(extracted, source_env, PYTHON, "-B", "-c", DISCOVER, "run"))
         require(ids and tested == ids, "Découverte différente dans le sdist")
+        if "mcp" in extras:
+            transport = {t for t in tested if t.startswith("test_mcp_stdio.Transport.")}
+            require(transport - set(skipped), "Aucun test du transport MCP exécuté")
         require(not list(Path(env["HOME"]).iterdir()), "Écriture dans le profil de construction")
         print(f"Python {sys.version.split()[0]} — mêmes {len(ids)} tests, "
-              f"suite du sdist réussie ({skipped} ignorés)")
+              f"suite du sdist réussie ({len(skipped)} ignorés)")
         rebuilt = build(extracted, env, "wheel", work / "reconstruction")
         require(contents == check_wheel(rebuilt, sources), "Contenus des wheels différents")
-        first = exercise(work / "directe", direct, sources, reports, wheels)
-        second = exercise(work / "reconstruite", rebuilt, sources, reports, wheels)
+        first = exercise(work / "directe", direct, sources, reports, extras)
+        second = exercise(work / "reconstruite", rebuilt, sources, reports, extras)
         require(first == second, "Résultats différents entre installations")
 
 

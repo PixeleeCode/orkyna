@@ -106,6 +106,40 @@ de ces bibliothèques dans ses archives.
 | [tree-sitter-typescript 0.23.2](https://pypi.org/project/tree-sitter-typescript/0.23.2/) | MIT | `language_typescript()`, ABI 14 |
 | [tree-sitter-html 0.23.2](https://pypi.org/project/tree-sitter-html/0.23.2/) | MIT | `language()`, ABI 14, structure SFC |
 
+## F11 · Serveur MCP local
+
+L’[adaptateur](../src/orkyna/mcp_server/) et le [pilote de recette](../tests/mcp_client.py)
+prolongent F10 (`2255ebcc`) à partir de la fiche J11 v1.5 et des deux
+boutiques synthétiques. Le pilote reprend les assertions de la fiche et
+contrôle le protocole sans importer le SDK. Références utilisées pour les
+deux révisions de MCP, en complément des schémas de la distribution installée.
+
+| Révision | Références et interfaces |
+| --- | --- |
+| 2025-11-25 | [Initialisation](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) et [outils](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) |
+| 2026-07-28 | [Versions](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning), [découverte](https://modelcontextprotocol.io/specification/2026-07-28/server/discover), [stdio](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio) et [outils](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) |
+
+L’extra `mcp` utilise le [SDK Python officiel 2.4.1](https://pypi.org/project/mcp/2.4.1/)
+et ses [types 2.4.1](https://pypi.org/project/mcp-types/2.4.1/) sous licence
+MIT. `mcp.types.methods` valide les messages pour chaque révision. Le cadrage
+local permet de borner les octets avant le décodage et après la sérialisation
+sans créer de paire de sockets. Aucune bibliothèque tierce n’est incluse
+dans les archives Orkyna.
+
+Licences relevées dans les métadonnées des wheels installées par cet extra
+sous Windows x86-64, Python 3.11.9 et 3.12.14. Les dépendances transitives
+peuvent varier lors d’une autre préparation.
+
+| Licence déclarée | Distributions transitives |
+| --- | --- |
+| MIT | annotated-types, anyio, attrs, h11, jsonschema, jsonschema-specifications, mcp-types, pydantic, pydantic-core, PyJWT, referencing, rpds-py, truststore, typing-inspection |
+| MIT-0 | cffi |
+| BSD-3-Clause | click, httpcore2, idna, pycparser, sse-starlette, starlette, uvicorn |
+| BSD-3-Clause AND MIT | httpx2 |
+| Apache-2.0 | opentelemetry-api, python-multipart |
+| Apache-2.0 OR BSD-3-Clause | cryptography |
+| PSF, PSF-2.0 | pywin32 (Windows), typing-extensions respectivement |
+
 Les contributions propres à Orkyna sont distribuées sous licence Apache 2.0
 (`Apache-2.0`). Les outils et services tiers conservent leurs conditions
 respectives. Ce relevé ne certifie pas les droits de diffusion de contenus tiers.
