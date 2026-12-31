@@ -1,4 +1,4 @@
-"""Recette F08 hors ligne. À exécuter depuis les sources avec setuptools préinstallé."""
+"""Recette F08 et F09 hors ligne, avec setuptools préinstallé."""
 
 from configparser import ConfigParser
 from datetime import UTC, datetime, timedelta
@@ -66,10 +66,12 @@ def run(cwd, env, *args, code=0, reason=None):
 def source_files():
     names = SAMPLE | {"LICENSE", "README.md", "pyproject.toml", "MANIFEST.in",
                       "tools/check_distribution.py", "docs/architecture/caa.md",
-                      "docs/provenance.md", "tests/offline.py"}
+                      "docs/provenance.md", "tests/offline.py", "tests/codemap_fixture.py",
+                      "tools/measure_codemap.py"}
     names.update("tests/fixtures/" + Path(n).name for n in PROFILES.values())
     for pattern in ("src/orkyna/*.py", "src/orkyna/history/*.py", "src/orkyna/memory/*.py",
-                    "src/orkyna/workflow/*.py", "tests/test*.py", "docs/contracts/*.md"):
+                    "src/orkyna/workflow/*.py", "src/orkyna/codemap/*.py",
+                    "tests/test*.py", "docs/contracts/*.md"):
         names.update(path.relative_to(ROOT).as_posix() for path in ROOT.glob(pattern))
     require(all((ROOT / n).resolve(strict=True) == ROOT / n for n in names), "Source redirigée")
     return {name: (ROOT / name).read_bytes() for name in names}
@@ -206,6 +208,49 @@ def tree(root):
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
+def exercise_map(work, cwd, cli, env):
+    # Seul le processus de recette importe la fabrique. La CLI installée n'a pas de PYTHONPATH.
+    sys.path.insert(0, str(ROOT / "tests"))
+    try:
+        from codemap_fixture import CALLERS, PORT, PRICE, boutique, switch
+    finally:
+        sys.path.pop(0)
+    root = boutique(work / "Boutique démo")
+    index = work / "carte.json"
+    results = []
+
+    def invoke(action, *args, code=0):
+        data = json.loads(run(cwd, env, cli, "map", action, "--project", "boutique", "--root",
+                              root, "--index", index, "--json", *args, code=code))
+        require(data["code"] == code and data["operation"] == action, f"Map — {action}")
+        if data["scope"]:
+            data.pop("built_at")
+            data["scope"].pop("worktree")
+            data["scope"]["declared"].pop("root_id")
+        results.append(data)
+        return data
+
+    invoke("build", "--write-index")
+    require(invoke("status", "--verify")["freshness"] == "fresh", "Vérification Map")
+    require(invoke("find", "--symbol", "valider")["results"]["total"] == 2, "Homonymes")
+    answer = invoke("impact", "--symbol", PRICE, "--depth", "3", "--limit", "10", "--verify")
+    require([x["symbol"]["name"] for x in answer["results"]["callers"]] == CALLERS, "Appelants")
+    require(invoke("workset", "--symbol", PRICE, "--depth", "3", "--limit", "2", "--verify")
+            ["truncated"], "Limite Map")
+    require(not invoke("update", "--write-index")["results"]["published"], "Réécriture Map")
+    switch(root)
+    before = index.read_bytes()
+    refused = invoke("update", "--write-index", "--mode", "mentor", code=2)
+    require(refused["reason"] == "mode_denied" and index.read_bytes() == before, "Mentor Map")
+    require(invoke("status", "--verify", code=1)["reason"] == "stale", "Dérive Map")
+    require(invoke("update", "--write-index")["metrics"]["analyzed"] == 1, "Actualisation Map")
+    require(invoke("impact", "--symbol", PORT)["results"]["total"] == 3, "Résolution Map")
+    index.unlink()
+    require(not list(cwd.iterdir()), "Effet de Map dans le répertoire courant")
+    print(f"{work.name} — carte créée, relue, actualisée et retirée, refus Mentor conforme")
+    return results
+
+
 def exercise(work, wheel, sources, reports):
     work.mkdir()
     # Les outils d’installation peuvent initialiser leurs propres caches sous Linux.
@@ -233,9 +278,10 @@ def exercise(work, wheel, sources, reports):
     require(cli.is_file() and cli.resolve().is_relative_to(venv), "Exécutable hors environnement")
     help_text = run(cwd, env, cli, "--help")
     require(all(command in help_text for command in
-                (b"sample", b"doctor", b"inspect-issue", b"triage", b"render")), "Aide incomplète")
+                (b"sample", b"doctor", b"inspect-issue", b"triage", b"render", b"map")), "Aide incomplète")
     require(help_text == run(cwd, env, python, "-I", "-B", "-X", "utf8", "-m", "orkyna", "--help"),
             "Interfaces CLI différentes")
+    map_results = exercise_map(work, cwd, cli, env)
     project = ("--project", "sample")
     direct = (*project, "--reader", "direct")
 
@@ -257,7 +303,7 @@ def exercise(work, wheel, sources, reports):
     run(cwd, env, cli, "sample", "--out", dest)
     require(tree(dest) == {n: sources[n] for n in SAMPLE}, "Projet exporté")
     cwd = dest
-    results = [help_text]
+    results = [help_text, map_results]
     for reader in ("direct", "envelope"):
         args = (*project, "--reader", reader)
         results.append(doctor(args))
@@ -315,7 +361,8 @@ def main():
         write_files(copy, sources)
         write_files(copy, {n: MARKER for n in (
             ".env", ".git/config", ".codex/agents/prive.toml", ".github/agents/local.agent.md",
-            "src/orkyna/.env", "src/orkyna/__pycache__/local.pyc", "catalog/roles/local.md",
+            "src/orkyna/.env", "src/orkyna/codemap/prive.json",
+            "src/orkyna/__pycache__/local.pyc", "catalog/roles/local.md",
             "examples/sample/local.json", "examples/sample/config.py", "examples/sample/base.sqlite",
             "tests/fixtures/local.toml", "catalog/roles/local.py", "examples/sample/jeton.txt",
             "tests/fixtures/local.agent.md", "docs/contracts/notes.md", "debug.log", "capture.png")})

@@ -3,11 +3,18 @@
 from contextvars import ContextVar
 import os
 from pathlib import Path
+import re
 import sys
 
 
 def _output_root():
     root = os.environ.get("ORKYNA_TEST_OUTPUT")
+    if (root and sys.argv[1:3] in (["map", "build"], ["map", "update"])
+            and "--write-index" in sys.argv and "--index" in sys.argv):
+        target = sys.argv[sys.argv.index("--index") + 1:][:1]
+        folder = Path(root).resolve(strict=True)
+        if target and Path(target[0]).absolute() == folder / "carte.json":
+            return folder
     if root and sys.argv[1:2] == ["render"] and "--check" not in sys.argv:
         return Path(root).resolve(strict=True)
     if root and sys.argv[1:3] == ["sample", "--out"] and len(sys.argv) == 4:
@@ -35,6 +42,13 @@ def _inside_output(path, parent=None):
     if OUTPUT is None or not isinstance(path, str):
         return False
     candidate = Path(path)
+    if sys.argv[1:2] == ["map"]:
+        if parent not in (None, -1) and not candidate.is_absolute():
+            if not os.path.samestat(OUTPUT.lstat(), os.fstat(parent)):
+                return False
+            candidate = OUTPUT / candidate
+        return (candidate.absolute().parent == OUTPUT and candidate.resolve() == candidate.absolute()
+                and re.fullmatch(r"carte\.json(?:\.lock|\.[a-f0-9]{24}\.tmp)?", candidate.name))
     if parent not in (None, -1) and not candidate.is_absolute():
         # Retrouver le répertoire par identité dans le seul arbre autorisé.
         info = os.fstat(parent)

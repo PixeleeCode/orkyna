@@ -3,5 +3,6 @@ include docs/architecture/caa.md docs/provenance.md
 include docs/contracts/doctor.md docs/contracts/history.md docs/contracts/memory.md
 include docs/contracts/profiles.md docs/contracts/reading.md docs/contracts/recovery.md
 include docs/contracts/v1.md docs/contracts/workflow.md
-include tests/offline.py
+include docs/contracts/codemap.md
+include tests/offline.py tests/codemap_fixture.py tools/measure_codemap.py
 include tests/fixtures/orkyna-triage.toml tests/fixtures/orkyna-triage.agent.md

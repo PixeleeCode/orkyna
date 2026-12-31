@@ -76,6 +76,14 @@
 | [Conditionnement](../pyproject.toml) et [manifeste](../MANIFEST.in) | La wheel reprend la mission commune et les six fichiers du projet fictif des lots F00 à F03. L’archive source ajoute notamment les contrats et les deux témoins F02. Aucun fichier de réglage personnel n’est requis. |
 | [Recette](../tools/check_distribution.py) | Les sentinelles et les modifications de test sont fabriquées en répertoires temporaires. Les résultats de référence viennent des sources testées. Setuptools construit les archives, `venv` et `pip` isolent les essais. La préparation des outils en CI précède la recette hors ligne. |
 
+## F09 · Cartographie locale
+
+| Élément | Origine et usage |
+| --- | --- |
+| [Map](../src/orkyna/codemap/) et [contrat](contracts/codemap.md) | Développés pour la fiche J09 F09 v1.3, sur la référence F08 `8dc18ac4`. L’analyse repose sur `ast` et la bibliothèque standard. Le stockage reprend les contrôles de répertoires de `output.py`. |
+| [Boutique](../tests/codemap_fixture.py) et [mesure](../tools/measure_codemap.py) | Sources fictives fournies avec la fiche. Les fichiers supplémentaires, mutations et références Git de test sont synthétiques. Aucun code de projet consommateur ni donnée réelle n’entre dans les archives. |
+| [Distribution](../tools/check_distribution.py) | Même fabrique pour les deux installations. La carte locale est retirée avant les essais historiques. Aucun index préconstruit ni profil installé. |
+
 Les contributions propres à Orkyna sont distribuées sous licence Apache 2.0
 (`Apache-2.0`). Les outils et services tiers conservent leurs conditions
 respectives. Ce relevé ne certifie pas les droits de diffusion de contenus tiers.

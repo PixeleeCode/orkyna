@@ -85,6 +85,10 @@ def run_render(project: str, target: str, out: str, check: bool) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "map":
+        from .codemap.cli import main as map_main
+        return map_main(argv[1:])
     parser = argparse.ArgumentParser(prog="orkyna")
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("doctor", "inspect-issue", "triage"):
@@ -103,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     sample = commands.add_parser("sample", allow_abbrev=False,
                                  help="Créer le projet fictif dans un nouveau dossier.")
     sample.add_argument("--out", required=True)
+    commands.add_parser("map", help="Construire ou consulter une carte locale.")
     args = parser.parse_args(argv)
 
     if args.command == "sample":

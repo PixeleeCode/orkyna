@@ -5,6 +5,8 @@ La même [mission](catalog/roles/triage.md) produit aussi deux profils à examin
 pour Codex et GitHub Copilot dans VS Code, sans installer ni lancer ces clients.
 Le [guide de conception de la Clean Agent Architecture (CAA)](docs/architecture/caa.md)
 explique comment isoler ce qui dépend du fournisseur. Il se lit sans installation.
+Avec [Orkyna Map](docs/contracts/codemap.md), on peut aussi repérer les
+appelants d’une méthode Python et choisir les fichiers à ouvrir dans un projet local.
 
 ## Essayer avec la wheel locale
 
@@ -104,6 +106,36 @@ Pour repartir de zéro, afficher `printf '%s\n' "$essai"`, vérifier le
 chemin et supprimer manuellement le seul dossier jetable de cet essai
 après avoir conservé les retouches utiles. Il contient l’environnement,
 les exemples et les candidats. Aucun profil actif n’a été installé.
+
+## Cartographier un dossier existant
+
+Avec la wheel installée, se placer à côté du dossier autorisé `boutique`.
+Choisir un nom d’index **inexistant** dans ce même parent. Les chemins
+peuvent contenir des espaces. Adapter le symbole au code présent.
+
+```sh
+projet="$PWD/boutique"
+index="$PWD/boutique.map.json"
+carte_orkyna() {
+  action="$1"
+  shift
+  python3 -B -m orkyna map "$action" --project boutique --root "$projet" --index "$index" "$@"
+}
+carte_orkyna build --write-index
+carte_orkyna status --verify
+carte_orkyna find --symbol valider
+carte_orkyna impact --symbol boutique.prix.Tarif.valider --depth 3 --verify --json
+carte_orkyna workset --symbol boutique.prix.Tarif.valider --limit 2 --mode mentor
+carte_orkyna update --write-index
+```
+
+Depuis les sources, définir `export PYTHONPATH="$PWD/src"` à la racine
+d’Orkyna avant de se déplacer. Pour une consultation rapide, la fraîcheur
+reste inconnue sans `--verify`. Un test lié par des appels statiques est un
+candidat à examiner. La carte ne prouve aucune couverture effective.
+Le [contrat Map](docs/contracts/codemap.md) précise les exclusions, les
+droits de l’hôte et les codes de sortie. Pour s’en passer, omettre `map`.
+On peut alors retirer uniquement son fichier `boutique.map.json`.
 
 ## Contribuer depuis les sources ou l’archive source
 
@@ -363,7 +395,9 @@ compris dans les sous-processus. Dans les processus qui exécutent la CLI,
 ils interdisent le lancement de commandes. Les écritures et créations de
 répertoires sont bloquées pour `doctor`, `inspect-issue`, `triage` et
 `render --check`. Les seuls essais CLI autorisés à écrire sont les rendus
-dans leur espace isolé et `sample` dans sa nouvelle destination.
+dans leur espace isolé, `sample` dans sa nouvelle destination et les essais
+explicites de `map build/update --write-index` limités à la carte de test,
+son verrou et son temporaire.
 Les tests de diagnostic, de refus préalable et de rendu interdisent aussi
 l’ouverture des réponses JSON. Les tests de lecture comptent les ouvertures.
 Ces contrôles sont propres aux tests. Ceux-ci modifient uniquement des
@@ -381,6 +415,9 @@ utilise le backend [déclaré](pyproject.toml) sans télécharger de dépendance
 Elle travaille sur des copies temporaires, injecte des fichiers à exclure,
 inspecte les archives, compare les identifiants des tests, exécute la suite
 extraite, reconstruit la wheel et essaie les deux installations isolément.
+Chacune construit une carte de la boutique fictive, la consulte dans
+d’autres processus, vérifie le refus Mentor et l’actualise. Elle retire
+ensuite la carte avant de rejouer le parcours F08.
 Cette étape reste extérieure à `unittest` et aux processus CLI.
 
 ```sh
@@ -406,8 +443,8 @@ Avec `PYTHONPATH=src` seul, utiliser directement le projet de la racine.
 
 | Surface | Version ou format | Portée des vérifications |
 | --- | --- | --- |
-| Distribution | `orkyna 0.0.0` de développement, Python ≥ 3.11, bibliothèque standard à l’exécution | F08 essayé localement sous Windows avec 3.11.9 et 3.12.14, setuptools 84.2.1. Les autres versions restent à vérifier. |
-| CI Linux | Matrice 3.11 et 3.12 | Les deux suites F07 de `19196df` ont réussi. La recette F08 est ajoutée au workflow et attend sa propre exécution distante. |
+| Distribution | `orkyna 0.0.0` de développement, Python ≥ 3.11, bibliothèque standard à l’exécution | F09 essayé localement sous Windows sur les sources avec 3.11.9 et 3.12.14. Archive et deux installations avec 3.12.14 et setuptools 84.2.1. |
+| CI Linux | Matrice 3.11 et 3.12 | La recette de distribution inclut F09. Son exécution distante sur ces changements reste à vérifier. |
 | CLI | `orkyna` et `python3 -m orkyna`, `sample`, `doctor`, `inspect-issue`, `triage`, `render` | Installations locales, code 0 en cas de succès, 2 pour un refus, 1 pour une dérive de `render --check`. |
 | [Projet](docs/contracts/v1.md) et [lecture](docs/contracts/reading.md) | TOML J0 sans version ou v1, direct historique ou avec ID, enveloppe historique ou v2 | Tests sur fichiers synthétiques. Le catalogue local de `sample` associe `T1` à `Bug`. |
 | [Profils](docs/contracts/profiles.md) | `profiles.toml` v1, Codex TOML et Copilot `.agent.md` | Comparaison aux témoins F02. Découverte, interprétation et permissions dans les clients réels non vérifiées. |
@@ -415,6 +452,7 @@ Avec `PYTHONPATH=src` seul, utiliser directement le projet de la racine.
 | [Memory](docs/contracts/memory.md) | API Python et `InMemoryStore` | Reçus et réconciliation testés sur le même objet éphémère. Aucun format persistant validé. |
 | [History](docs/contracts/history.md) | `LocalStore` v1 | Captures, vérification et restauration confirmée sur arbres jetables. Anciens magasins et reprise après redémarrage non vérifiés. |
 | [Coordination](docs/contracts/workflow.md) et [reprise](docs/contracts/recovery.md) | F06 et F07, restitution `version=1` | Huit simulations, état en mémoire. Une observation de l’arbre ne confirme pas une publication History. Recontrôler l’autorisation avant toute reprise. |
+| [Map](docs/contracts/codemap.md) | CLI `map` et API Python, `orkyna.map.index/1` et `orkyna.map.response/1` | Inventaire local, extraction Python UTF-8, liens statiques et requêtes bornées. Ni service, ni actualisation automatique. |
 
 Ces constats ne garantissent pas la stabilité des interfaces. Pour signaler
 une dépréciation, préciser dans le contrat et les notes de version la surface
