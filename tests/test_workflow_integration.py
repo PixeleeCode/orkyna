@@ -14,7 +14,7 @@ from orkyna.memory.adapters import InMemoryStore
 from orkyna.project import READERS, inspect_project
 from orkyna.workflow import (
     Context, Coordinator, Fact, Mandate, Observed, Plan, Rule, Simulator, State, Task,
-    apply, decide,
+    apply, decide, report as workflow_report, report_json,
 )
 from orkyna.workflow.demo import (
     CAPTURE, FILE, HOUR, KEY, NOW, READ, S0, SCOPE, WRITE, permissions, prepared, scenario,
@@ -56,6 +56,10 @@ class ReadingIntegrationTests(OfflineCliCase):
         self.assertEqual(advance(driver, ctx, caps).reason, "mandate_required")
         self.assertEqual(advance(driver, ctx, caps).reason, "mandate_required")
         self.assertEqual(driver.port.calls["dev-A"], 0)
+        first, second = (report_json(workflow_report(driver.state, ctx, caps, NOW))
+                         for _ in range(2))
+        self.assertEqual(first, second)
+        self.assertNotIn(proof.title.encode(), first)
         reader.observe.assert_called_once_with(KEY)
 
         # Ni le titre, ni une autorisation locale ne peuvent contredire CENTRAL.

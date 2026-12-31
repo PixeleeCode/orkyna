@@ -34,10 +34,18 @@ def _policy(task: Task, context: Context, caps: Capabilities) -> str | None:
         return "project_denied"
     if task.role not in rule.roles:
         return "role_denied"
-    if not task.effects or "unknown" in task.effects or task.effects != rule.effects:
+    if task.effects != rule.effects:
         return "effects_unknown"
     if op == policy.READ and task.effects != ("read",):
         return "central_denied"
+    if op == "history.capture":
+        if task.effects != ("capture",) or task.criterion not in ("before_verified", "after_verified"):
+            return "effects_unknown"
+    elif op == "memory.consolidate":
+        if task.effects != ("consolidate",) or task.memory_version is None:
+            return "effects_unknown"
+    elif task.effects not in (("read",), ("write",)):
+        return "effects_unknown"
     if context.mode == "mentor" and (
         task.effects != ("read",) or op in ("memory.reconcile", "history.capture")
     ):
@@ -69,8 +77,8 @@ def _mandate(task: Task, state: State, context: Context, now: datetime) -> Manda
     return reason
 
 
-def _offers(task: Task, state: State, context: Context, caps: Capabilities,
-            current: Offer | None) -> list[Offer]:
+def offers(task: Task, state: State, context: Context, caps: Capabilities,
+           current: Offer | None = None) -> list[Offer]:
     excluded = {a.authorization.offer.actor for a in state.attempts
                 if a.task.id in task.distinct_from}
     if task.independent:
@@ -84,12 +92,16 @@ def _offers(task: Task, state: State, context: Context, caps: Capabilities,
                 or offer.source not in ("simulation", "session", "local")
                 or (offer.limits and not set(task.resources) <= set(offer.limits))):
             continue
-        if current and (current.actor, current.local) != (offer.actor, offer.local):
+        if current and (current.actor, current.local, current.source) != (
+            offer.actor, offer.local, offer.source
+        ):
             continue
         if offer.local:
             if not task.local or task.independent or task.effects != ("read",):
                 continue
         elif not caps.delegate or context.mode == "mentor":
+            continue
+        if any(f.author != offer.actor for f in task.outputs):
             continue
         choices.append(offer)
     return sorted(choices, key=lambda offer: (not offer.local, offer.actor))
@@ -115,7 +127,7 @@ def authorize(task: Task, state: State, context: Context, caps: Capabilities,
     if isinstance(grant, str):
         return refuse(grant, "Obtenir un mandat actif de demande et d’exécution sur ce lot.",
                       "authorize")
-    choices = _offers(task, state, context, caps, current)
+    choices = offers(task, state, context, caps, current)
     if not choices:
         if task.independent or task.distinct_from:
             return refuse("independent_unavailable", "Identifier un exécutant distinct habilité.")
@@ -124,8 +136,8 @@ def authorize(task: Task, state: State, context: Context, caps: Capabilities,
         if task.cycle and state.cycles(task.problem, task.cycle) >= 2:
             return refuse(task.cycle + "_limit", f"Arbitrage humain requis pour {task.problem}.")
         if context.budget is not None:
-            spent = [a.result.cost for a in state.attempts]
-            if all(o.cost_bound is None for o in choices):
+            spent = [a.result.cost if a.result else None for a in state.attempts]
+            if None in spent or all(o.cost_bound is None for o in choices):
                 return refuse("cost_unknown", "Fournir les coûts mesurés et une borne de coût.")
             choices = [o for o in choices if o.cost_bound is not None
                        and sum(spent) + o.cost_bound <= context.budget]

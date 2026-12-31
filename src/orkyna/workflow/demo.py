@@ -35,11 +35,11 @@ def scenario(impact="direct", cause="known") -> State:
              depends=("ticket",), watches=("memory",), local=True),
         Task("before", "history.capture", "recorder", (FILE,), CAPTURE, "before_verified",
              depends=("memory",), expected=(S0, Fact("cause", "known")),
-             failure="block_intervention"),
+             failure="block_intervention", request_id="a"),
         Task("edit", "item.edit", "developer", (FILE,), WRITE, "change_observed",
-             depends=("before",), expected=(S0,)),
+             depends=("before",), expected=(S0,), outputs=(S1,)),
         Task("after", "history.capture", "recorder", (FILE,), CAPTURE, "after_verified",
-             depends=("edit",), expected=(S1,), failure="rollback_unverified"),
+             depends=("edit",), expected=(S1,), failure="rollback_unverified", request_id="b"),
     ]
     if impact != "none":
         tasks.append(Task("risk", "risk.check", "specialist", (FILE,), READ, "risk_checked",

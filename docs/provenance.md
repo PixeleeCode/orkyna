@@ -46,6 +46,14 @@
 | [Démonstration](../src/orkyna/workflow/demo.py) | Les trois parcours de `DEMO-42` utilisent des observations préparées en mémoire. Les points et les preuves de la démo sont synthétiques. Aucun modèle, service, profil ou agent tiers n’intervient. |
 | [Intégration locale](../tests/test_workflow_integration.py) | Réutilisation des contrats Orkyna de [lecture](contracts/reading.md), [Memory](contracts/memory.md) et [History](contracts/history.md). Tests sur les exemples du dépôt, un magasin éphémère et des arbres jetables. |
 
+## F07 · Restitution et reprise en mémoire
+
+| Élément | Origine et usage |
+| --- | --- |
+| [Rapport et reprise](contracts/recovery.md) | Code Python standard et contrat rédigés pour la fiche J07 v1.2. Les statuts traduits dans les tests sont fictifs. Aucun vocabulaire de projet consommateur n’est fourni. |
+| [Cinq simulations](../src/orkyna/workflow/recovery_demo.py) | Les faits, les points, les acteurs et l’horloge viennent du scénario F06. Les pertes d’accusé, les variations de la suite et les observations contradictoires sont synthétiques. |
+| [Intégration locale](../tests/test_workflow_recovery_local.py) | Les tests réutilisent les doubles d’autorisation F04 et F05, un magasin mémoire éphémère et un arbre jetable. Les vérifications locales ne démontrent aucune intégration à un client distant. |
+
 Les contributions propres à Orkyna sont distribuées sous licence Apache 2.0
 (`Apache-2.0`). Les outils et services tiers conservent leurs conditions
 respectives. Ce relevé ne certifie pas les droits de diffusion de contenus tiers.

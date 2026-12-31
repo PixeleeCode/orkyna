@@ -7,6 +7,7 @@ from pathlib import PurePosixPath
 
 from ..core import require_text, utc
 from ..history import Position
+from ..memory import Version
 
 
 def _items(values: tuple, item_type: type):
@@ -95,12 +96,23 @@ class Task:
     cycle: str | None = None
     max_age: timedelta | None = None
     failure: str = "proof_missing"
+    outputs: tuple[Fact, ...] = ()
+    request_id: str | None = None
+    memory_version: Version | None = None
 
     def __post_init__(self):
         _names((self.id, self.operation, self.role, self.criterion, self.failure))
         object.__setattr__(self, "resources", _resources(self.resources))
         object.__setattr__(self, "effects", _names(self.effects))
         object.__setattr__(self, "expected", facts(self.expected))
+        object.__setattr__(self, "outputs", facts(self.outputs))
+        if self.outputs and (not self.changes or tuple(f.resource for f in self.outputs)
+                             != self.resources or any(not f.author for f in self.outputs)):
+            raise ValueError("invalid_output")
+        if self.request_id is not None:
+            require_text(self.request_id, "request_id")
+        if self.memory_version is not None and not isinstance(self.memory_version, Version):
+            raise ValueError("invalid_version")
         watch = _resources(self.watches) if self.watches else ()
         object.__setattr__(self, "watches", tuple(n for n in watch if n not in self.resources))
         object.__setattr__(self, "distinct_from", _names(self.distinct_from))
@@ -117,6 +129,10 @@ class Task:
     @property
     def changes(self) -> bool:
         return "write" in self.effects
+
+    @property
+    def mutates(self) -> bool:
+        return self.effects != ("read",)
 
     @property
     def inputs(self) -> frozenset[str]:

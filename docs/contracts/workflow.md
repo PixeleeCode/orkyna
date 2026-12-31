@@ -1,10 +1,15 @@
-# Workflow · F06, F06a et F06b
+# Workflow · Coordination F06 et reprise F07
 
 [Orkyna](../../README.md) sélectionne une tâche à la fois sur un plan fourni
 par l’appelant. Le [moteur](../../src/orkyna/workflow/engine.py) ne consulte
 ni disque, ni horloge système, ni réseau. La politique de la
 [recette](../../src/orkyna/workflow/demo.py) décrit les opérations, les rôles
 et les contrôles du cas fictif. Elle n’active aucun client.
+
+Le [contrat F07](recovery.md) complète ces trois parcours par cinq simulations
+de reprise. Il décrit le rapport versionné, la vérification des effets et
+les conditions d’une nouvelle tentative. Le JSON F06 conserve ses statuts
+historiques et ses octets de référence.
 
 ## Trois parcours hors ligne
 
@@ -136,7 +141,10 @@ fuseau à chaque appel, converti en UTC.
 
 ## Transitions et preuves
 
-`statuses` calcule la vue courante. Les [événements](../../src/orkyna/workflow/events.py)
+`statuses` conserve la vue F06. Une tentative peut y être `succeeded` alors
+que sa preuve est périmée ou son effet reste incertain. Pour agir, consulter
+`decide`. Pour distinguer ces cas, lire `report` et la validité de chaque preuve.
+Les [événements](../../src/orkyna/workflow/events.py)
 sont appliqués par `apply(state, event, context, caps, now)` qui renvoie un
 nouvel état. Une entrée incohérente est refusée avant modification.
 
@@ -187,8 +195,10 @@ Une réponse préparée à `None` laisse le retour en attente. Un délai dépass
 client peut recevoir `request_stop`. Sans confirmation, l’effet reste
 incertain. Pour reprendre, fournir le même état à `Coordinator(state, port)`
 et réexaminer droits, capacités et observations. Un accusé tardif après
-expiration ou perte clôt la tentative d’origine. Un `Observed` concordant
-est exigé avant de poursuivre. Le retour ne lance jamais une action à lui seul.
+expiration ou perte clôt le retour de la tentative d’origine. Une écriture
+exige un `Observed` concordant sur toutes ses cibles. Une capture exige
+`CaptureChecked` et une consolidation `MemoryChecked`. Le retour et la
+réconciliation laissent à l’appelant la décision d’un nouvel envoi.
 
 Le simulateur refuse un second envoi du même identifiant dans son instance.
 Cette protection repose sur les tentatives conservées et sur la mémoire du

@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Protocol
 
 from .engine import apply, decide
-from .events import Attempt, Decision, Lost, Result, Start, State, StopRequested
+from .events import Attempt, CaptureEvidence, Decision, Lost, Result, Start, State, StopRequested
 from .model import Capabilities, Context, Fact, Scope
 
 
@@ -74,6 +74,7 @@ class Reply:
     cost: int | None = None
     limits: tuple[str, ...] = ("offline",)
     witness: Witness | None = None
+    capture: CaptureEvidence | None = None
 
     def bind(self, attempt: Attempt, at: datetime) -> Result:
         auth, task = attempt.authorization, attempt.task
@@ -82,7 +83,7 @@ class Reply:
         return Result(attempt.id, task.id, task.operation, auth.offer.actor,
                       auth.mandate.scope, task.resources, auth.inputs, self.status, at,
                       "simulated", self.evidence, self.produced, self.observed_at,
-                      self.limits, self.cost)
+                      self.limits, self.cost, self.capture)
 
 
 class Simulator:

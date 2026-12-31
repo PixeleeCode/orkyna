@@ -36,6 +36,23 @@ séparément la [lecture](docs/contracts/reading.md), une recherche
 [Memory](docs/contracts/memory.md) et les points [History](docs/contracts/history.md)
 sur des copies jetables. Aucun client réel n’est lancé.
 
+### Reprendre une intervention interrompue
+
+La [recette F07](docs/contracts/recovery.md) compare la demande initiale,
+le retour éventuel de l’exécutant et les effets observés. Elle écrit un
+rapport JSON déterministe sur la sortie standard.
+
+```sh
+PYTHONPATH=src python3 -B -m orkyna.workflow.recovery_demo
+```
+
+Les cinq simulations montrent pourquoi observer un fichier ne suffit pas
+à prouver une publication History, quand une édition peut être confirmée
+sans accusé et quels contrôles reprendre après un changement de suite.
+Le code 0 exige aussi les refus attendus, dont celui d’un troisième cycle
+de validation. Les rapports et leur résumé ne lancent aucune tâche.
+La reprise utilise l’état encore disponible en mémoire.
+
 ### Vérifier la lecture
 
 `doctor` explique si la CLI locale peut demander une lecture. Il contrôle le
