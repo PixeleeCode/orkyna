@@ -15,7 +15,7 @@ def _output_root():
         folder = Path(root).resolve(strict=True)
         if target and Path(target[0]).absolute() == folder / "carte.json":
             return folder
-    if root and sys.argv[1:2] == ["render"] and "--check" not in sys.argv:
+    if root and sys.argv[1:2] == ["render"] and not {"--check", "--explain"}.intersection(sys.argv):
         return Path(root).resolve(strict=True)
     if root and sys.argv[1:3] == ["sample", "--out"] and len(sys.argv) == 4:
         target = Path(sys.argv[3]).absolute()

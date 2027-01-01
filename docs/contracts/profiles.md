@@ -1,5 +1,8 @@
 # Profils de triage · v1
 
+Pour créer librement des rôles à partir d’un seul TOML avec `--profiles`,
+consulter les [profils autonomes v2 et la recette des clients](portable.md).
+
 La commande `render --project sample --target codex|copilot|both --out CHEMIN [--check]`
 construit des fichiers à relire. La [recette](../../README.md) part de la
 racine du dépôt. Le projet, ses déclarations et le catalogue doivent être

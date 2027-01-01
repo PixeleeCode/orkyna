@@ -1,8 +1,9 @@
 # Orkyna
 
 Orkyna illustre le triage d’un ticket à partir de deux réponses locales de formes différentes.
-La même [mission](catalog/roles/triage.md) produit aussi deux profils à examiner
-pour Codex et GitHub Copilot dans VS Code, sans installer ni lancer ces clients.
+On peut aussi [écrire ses propres agents en TOML](docs/contracts/portable.md)
+et produire des profils à examiner pour OpenAI Codex et GitHub Copilot dans VS Code,
+sans installer ni lancer ces clients.
 Le [guide de conception de la Clean Agent Architecture (CAA)](docs/architecture/caa.md)
 explique comment isoler ce qui dépend du fournisseur. Il se lit sans installation.
 Avec [Orkyna Map](docs/contracts/codemap.md), on peut aussi repérer les
@@ -11,7 +12,61 @@ L’extension facultative `web` ajoute PHP, JavaScript, TypeScript et Vue 3.
 L’extension [`mcp`](docs/contracts/mcp.md) donne à un client MCP quatre
 outils de consultation d’une carte existante sur les flux standard.
 
-## Essayer avec la wheel locale
+## Créer ses agents depuis une wheel locale
+
+Avec Python 3.11 ou 3.12 et la wheel locale, partir du dossier contenant la
+wheel dans un shell POSIX. Le rendu fonctionne hors ligne avec le socle seul,
+sans projet de tickets, catalogue, Map, MCP, compte ou modèle.
+
+```sh
+wheel="$PWD/orkyna-0.0.0-py3-none-any.whl"
+essai="$(mktemp -d)"
+python3 -m venv "$essai/venv"
+bin="$essai/venv/bin"
+if [ -d "$essai/venv/Scripts" ]; then bin="$essai/venv/Scripts"; fi
+"$bin/python" -I -B -m pip install --no-index --no-deps --no-cache-dir "$wheel"
+mkdir "$essai/atelier"
+(
+  set -eu
+  unset PYTHONPATH
+  cd "$essai/atelier"
+  cat > agents.toml <<'TOML'
+schema_version = 2
+[roles.note]
+description = "Résumer un changement."
+mission = "Reformule le texte fourni."
+rules = []
+tools = []
+permissions = []
+result = "Une phrase."
+TOML
+  "$bin/orkyna" render --profiles agents.toml --target both --explain
+  "$bin/orkyna" render --profiles agents.toml --target both --out lot
+  "$bin/orkyna" render --profiles agents.toml --target both --out lot --check
+  test -f lot/codex/orkyna-note.toml
+  test -f lot/copilot/orkyna-note.agent.md
+)
+```
+
+Le dossier `$essai/atelier` contient le TOML et le lot. Pour ajouter un
+agent, copier la table complète sous un nouvel identifiant comme
+`[roles.relecture]`, adapter les textes et choisir un nouveau `--out`.
+Dans [l’exemple à trois rôles](examples/portable/profiles.toml), modifier
+`rules.evidence` change seulement les profils de `review` et `implement`.
+`--role review` limite le lot après validation du fichier entier.
+
+`--profiles` exige la version 2. `--project sample` conserve le
+[triage v1](docs/contracts/profiles.md). Le code 0 confirme le rendu,
+le diagnostic ou la conformité du lot. Le code 1 signale une dérive en
+`--check`, le code 2 une erreur, par exemple un outil inconnu.
+Les seules capacités sont `workspace.read`, `workspace.search` et
+`workspace.edit`. Codex dépend des moyens et des droits de la session
+parente. Pour Copilot, contrôler les alias et la liste vide dans le moteur
+de session utilisé. Relire le TOML et les deux profils avant chargement.
+Le [contrat v2 et la recette des clients](docs/contracts/portable.md)
+précisent les limites et les preuves à recueillir.
+
+## Essayer le triage avec la wheel locale
 
 Il suffit de recevoir `orkyna-0.0.0-py3-none-any.whl` et de disposer de
 Python 3.11 ou supérieur avec `venv` et `ensurepip`. Les tickets sont fictifs.
@@ -339,7 +394,7 @@ Ces formats synthétiques ne démontrent aucune intégration externe.
 
 ### Produire les deux profils
 
-`render` travaille sur les instructions du projet. Il ne demande ni lecteur
+`render --project` travaille sur les instructions du projet. Il ne demande ni lecteur
 ni clé. Les candidats invitent à traiter uniquement les données fournies,
 à signaler ce qui manque et à conserver `write_allowed` à `false`.
 
@@ -460,7 +515,7 @@ Les tests bloquent les opérations réseau Python par un crochet d’audit, y
 compris dans les sous-processus. Dans les processus qui exécutent la CLI,
 ils interdisent le lancement de commandes. Les écritures et créations de
 répertoires sont bloquées pour `doctor`, `inspect-issue`, `triage` et
-`render --check`. Les seuls essais CLI autorisés à écrire sont les rendus
+`render --check` et `render --explain`. Les seuls essais CLI autorisés à écrire sont les rendus
 dans leur espace isolé, `sample` dans sa nouvelle destination et les essais
 explicites de `map build/update --write-index` limités à la carte de test,
 son verrou et son temporaire.
@@ -483,8 +538,16 @@ inspecte les archives, compare les identifiants des tests, exécute la suite
 extraite, reconstruit la wheel et essaie les deux installations isolément.
 Chacune construit une carte de la boutique fictive, la consulte dans
 d’autres processus, vérifie le refus Mentor et l’actualise. Elle retire
-ensuite la carte avant de rejouer le parcours F08.
+ensuite la carte avant de rejouer le parcours F08. Elle vérifie aussi le
+rendu v2 du même TOML renommé dans deux dossiers indépendants. Le
+`sdist` fournit l’exemple portable. La wheel et `sample` conservent
+uniquement les ressources du projet de triage.
 Cette étape reste extérieure à `unittest` et aux processus CLI.
+Sous Windows, le lanceur Microsoft Store de Python 3.11 a parfois
+redirigé un environnement imbriqué vers son parent. La recette vérifie
+le préfixe et les dossiers d’installation avant d’installer la wheel.
+En cas de refus, relancer la recette avec le chemin explicite de
+l’interpréteur CPython classique dans un environnement neuf.
 
 ```sh
 python3 -B tools/check_distribution.py
@@ -544,10 +607,10 @@ Avec `PYTHONPATH=src` seul, utiliser directement le projet de la racine.
 | Surface | Version ou format | Portée des vérifications |
 | --- | --- | --- |
 | Distribution | `orkyna 0.0.0` de développement, Python ≥ 3.11, bibliothèque standard à l’exécution | F09 essayé localement sous Windows sur les sources avec 3.11.9 et 3.12.14. Archive et deux installations avec 3.12.14 et setuptools 84.2.1. |
-| CI Linux | Matrice 3.11 et 3.12 | Socle, `web`, `mcp` et `web,mcp`. L’exécution distante de F11 reste à vérifier. |
+| CI Linux | Matrice 3.11 et 3.12 | Socle, `web`, `mcp` et `web,mcp`. L’exécution distante de F12 reste à vérifier. |
 | CLI | `orkyna` et `python3 -m orkyna`, `sample`, `doctor`, `inspect-issue`, `triage`, `render` | Installations locales, code 0 en cas de succès, 2 pour un refus, 1 pour une dérive de `render --check`. |
 | [Projet](docs/contracts/v1.md) et [lecture](docs/contracts/reading.md) | TOML J0 sans version ou v1, direct historique ou avec ID, enveloppe historique ou v2 | Tests sur fichiers synthétiques. Le catalogue local de `sample` associe `T1` à `Bug`. |
-| [Profils](docs/contracts/profiles.md) | `profiles.toml` v1, Codex TOML et Copilot `.agent.md` | Comparaison aux témoins F02. Découverte, interprétation et permissions dans les clients réels non vérifiées. |
+| [Profils v1](docs/contracts/profiles.md) et [v2](docs/contracts/portable.md) | Triage v1 ou rôles autonomes v2, Codex TOML et Copilot `.agent.md` | Témoins F02 et lots vérifiés. Codex a découvert les trois rôles v2 et délégué à chacun. Seule la conception des tests a abouti. [Essais Copilot et confinement à vérifier](docs/contracts/portable.md#relevé-du-1er-janvier-2027). |
 | [Diagnostic](docs/contracts/doctor.md) et consultation | Rapports JSON `schema_version=1`. Triage à cinq champs | Cas complets, partiels et refus testés localement. |
 | [Memory](docs/contracts/memory.md) | API Python et `InMemoryStore` | Reçus et réconciliation testés sur le même objet éphémère. Aucun format persistant validé. |
 | [History](docs/contracts/history.md) | `LocalStore` v1 | Captures, vérification et restauration confirmée sur arbres jetables. Anciens magasins et reprise après redémarrage non vérifiés. |

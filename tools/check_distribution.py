@@ -1,4 +1,4 @@
-"""Recette F08 à F11 hors ligne, avec setuptools préinstallé."""
+"""Recette F08 à F12 hors ligne, avec setuptools préinstallé."""
 
 import argparse
 from configparser import ConfigParser
@@ -28,6 +28,7 @@ SAMPLE = {
     "examples/sample/direct-id.json", "examples/sample/envelope-v2.json",
 }
 PROFILES = {"codex": "codex/orkyna-triage.toml", "copilot": "copilot/orkyna-triage.agent.md"}
+PORTABLE = "examples/portable/profiles.toml"
 DEMOS = ("demo", "recovery_demo")
 PREFIX = "orkyna-0.0.0"
 INFO = PREFIX + ".dist-info/"
@@ -45,7 +46,7 @@ def require(condition, message):
 def environment(work, *, profile="home"):
     home = work / profile
     home.mkdir()
-    env = {key: os.environ[key] for key in ("PATH", "SystemRoot", "COMSPEC", "LANG", "LC_ALL")
+    env = {key: os.environ[key] for key in ("PATH", "SystemRoot", "SystemDrive", "COMSPEC", "LANG", "LC_ALL")
            if key in os.environ}
     for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"):
         env[key] = str(home)
@@ -68,7 +69,7 @@ def run(cwd, env, *args, code=0, reason=None):
 
 
 def source_files():
-    names = SAMPLE | {"LICENSE", "README.md", "pyproject.toml", "MANIFEST.in",
+    names = SAMPLE | {PORTABLE, "LICENSE", "README.md", "pyproject.toml", "MANIFEST.in",
                       "tools/check_distribution.py", "docs/architecture/caa.md",
                       "docs/provenance.md", "tests/offline.py", "tests/codemap_fixture.py",
                       "tools/measure_codemap.py", "tools/measure_codemap_web.py",
@@ -221,6 +222,48 @@ def tree(root):
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
 
 
+def exercise_portable(work, cli, sources):
+    """Essayer le binaire installé dans deux dossiers contenant chacun un seul TOML."""
+    expected = {f"{client}/orkyna-{role}.{suffix}"
+                for client, suffix in (("codex", "toml"), ("copilot", "agent.md"))
+                for role in ("review", "test", "implement")}
+    results = []
+    for i, filename in enumerate(("mes agents.toml", "déclaration locale")):
+        parent = work / f"portable-{i}"
+        cwd = parent / "atelier"
+        write_files(cwd, {filename: sources[PORTABLE]})
+        build = parent / "lots"
+        build.mkdir()
+        env = environment(parent)
+        if i:
+            write_files(parent, {n: MARKER for n in (
+                "profiles.toml", "voisin/profiles.toml", "voisin/catalog/roles/exemple.md",
+                "voisin/.git/config", "voisin/.codex/agents/exemple.toml")})
+        # Le seul module du garde-fou refuse le réseau et limite les écritures au lot.
+        guard = work / f"garde-{i}"
+        write_files(guard, {"sitecustomize.py": sources["tests/offline.py"]})
+        env.update(PYTHONPATH=str(guard), ORKYNA_TEST_OUTPUT=str(build), ORKYNA_TEST_NO_TICKET="1")
+        args = (cli, "render", "--profiles", filename, "--target", "both")
+        plan = json.loads(run(cwd, env, *args, "--explain"))
+        require(plan["schema_version"] == "orkyna.profiles.explain/1"
+                and len(plan["profiles"]) == 6 and {r["file"] for r in plan["profiles"]} == expected
+                and all(r["runtime_verified"] is False for r in plan["profiles"]), "Diagnostic v2")
+        dest = build / "profils"
+        run(cwd, env, *args, "--out", dest, "--check", code=1)
+        require(not list(build.iterdir()), "Écriture au contrôle v2")
+        run(cwd, env, *args, "--out", dest)
+        run(cwd, env, *args, "--out", dest, "--check")
+        files = tree(dest)
+        require(files.keys() == expected and all(MARKER not in b for b in files.values()),
+                "Candidats autonomes v2")
+        require(tree(cwd) == {filename: sources[PORTABLE]} and not list(Path(env["HOME"]).iterdir()),
+                "Effet hors du lot v2")
+        results.append((plan, files))
+    require(results[0] == results[1], "Profils dépendants du dossier ou du nom")
+    print(f"{work.name} — six profils v2 autonomes, déplacement et contrôle hors ligne conformes")
+    return results[0]
+
+
 def exercise_map(work, cwd, cli, env):
     # Seul le processus de recette importe la fabrique. La CLI installée n'a pas de PYTHONPATH.
     sys.path.insert(0, str(ROOT / "tests"))
@@ -314,11 +357,25 @@ def exercise_web(work, cwd, cli, env, enabled):
     return results
 
 
+INSTALL_SCOPE = """
+from pathlib import Path
+import sys, sysconfig
+target = Path(sys.argv[1])
+if (sys.prefix == sys.base_prefix or Path(sys.prefix) != target
+        or not all(Path(sysconfig.get_path(k)).resolve().is_relative_to(target)
+                   for k in ("purelib", "platlib", "scripts"))):
+    sys.exit("Environnement redirigé. Installation annulée avant pip. Vérifier le lanceur Python.")
+"""
+
+
 def install_wheel(venv, cwd, setup, wheel, extras):
-    run(cwd, setup, PYTHON, "-I", "-B", "-m", "venv", venv)
+    run(cwd, setup, PYTHON, "-I", "-B", "-m", "venv", "--without-pip", venv)
     folder = venv / ("Scripts" if os.name == "nt" else "bin")
     python = folder / ("python.exe" if os.name == "nt" else "python")
     cli = folder / ("orkyna.exe" if os.name == "nt" else "orkyna")
+    # Certains lanceurs Windows résolvent le venv imbriqué vers son parent.
+    run(cwd, setup, python, "-I", "-B", "-X", "utf8", "-c", INSTALL_SCOPE, venv)
+    run(cwd, setup, python, "-I", "-B", "-m", "ensurepip", "--upgrade", "--default-pip")
     links = [arg for path in extras.values() for arg in ("--find-links", path)]
     install = (*links, f"{wheel}[{','.join(extras)}]") if extras else ("--no-deps", wheel)
     run(cwd, setup, python, "-I", "-B", "-m", "pip", "install", "--no-index",
@@ -424,7 +481,7 @@ def exercise(work, wheel, sources, reports, extras):
     run(cwd, env, cli, "sample", "--out", dest)
     require(tree(dest) == {n: sources[n] for n in SAMPLE}, "Projet exporté")
     cwd = dest
-    results = [help_text, map_results]
+    results = [help_text, map_results, exercise_portable(work, cli, sources)]
     for reader in ("direct", "envelope"):
         args = (*project, "--reader", reader)
         results.append(doctor(args))
@@ -495,6 +552,7 @@ def main():
             ".env", ".git/config", ".codex/agents/prive.toml", ".github/agents/local.agent.md",
             "src/orkyna/.env", "src/orkyna/codemap/prive.json", "src/orkyna/mcp_server/prive.json",
             "src/orkyna/__pycache__/local.pyc", "catalog/roles/local.md",
+            "examples/portable/local.toml", "examples/portable/profils/local.agent.md",
             "examples/sample/local.json", "examples/sample/config.py", "examples/sample/base.sqlite",
             "tests/fixtures/local.toml", "catalog/roles/local.py", "examples/sample/jeton.txt",
             "tests/fixtures/local.agent.md", "docs/contracts/notes.md", "debug.log", "capture.png")})

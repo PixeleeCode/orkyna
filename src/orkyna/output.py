@@ -22,7 +22,7 @@ def _entry(path: Path, logical: str) -> os.stat_result:
 
 
 def _destination(
-    root: Path, out: str, files: dict[str, bytes], *, new_tree: bool = False,
+    root: Path, out: str, files: dict[str, bytes], *, new_tree: bool = False, portable: bool = False,
 ) -> tuple[Path, Path, os.stat_result]:
     """Valider les emplacements finaux avant de consulter la destination."""
     if not out.strip() or PureWindowsPath(out).drive.startswith("\\\\"):
@@ -41,7 +41,7 @@ def _destination(
         Path(os.path.abspath(os.environ[key]))
         for key in ("CODEX_HOME", "COPILOT_HOME") if os.environ.get(key)
     ]
-    if new_tree:
+    if new_tree or portable:
         # Refuser les traversées avant toute création, y compris derrière un lien.
         raw = Path(out)
         if (any(part.endswith((" ", ".")) for part in raw.parts)
@@ -53,6 +53,11 @@ def _destination(
             raise OutputError("--out — emplacement protégé")
         if any(path.is_relative_to(home) or home.is_relative_to(path) for home in homes):
             raise OutputError("--out — emplacement client protégé")
+    if portable and parts & {
+        ".config", ".env", "config.toml", "orkyna.toml", "profiles.toml", "settings.json",
+        "pyproject.toml", "mcp.json", "agents.md", "copilot-instructions.md",
+    }:
+        raise OutputError("--out — configuration protégée")
     for name in files:
         relative = Path(name)
         if relative.anchor or len(relative.parts) != 2 or ".." in relative.parts:
@@ -167,7 +172,9 @@ def _same_contents(folder: _Directory, name: str, info: os.stat_result, content:
         return os.path.samestat(os.fstat(fd), info) and stream.read(len(content) + 1) == content
 
 
-def _differences(root: _Directory, files: dict[str, bytes], scope: str) -> list[str]:
+def _differences(
+    root: _Directory, files: dict[str, bytes], scope: str, *, portable: bool = False,
+) -> list[str]:
     missing = set(files)
     differences = []
     directories = {name.split("/")[0] for name in files}
@@ -175,16 +182,18 @@ def _differences(root: _Directory, files: dict[str, bytes], scope: str) -> list[
         if scope != "both" and client.casefold() != scope:
             continue
         path = root.path / client
-        info = _entry(path, client)
+        logical = "--out" if portable and client not in directories else client
+        info = _entry(path, logical)
         if client not in directories or not stat.S_ISDIR(info.st_mode):
-            differences.append(f"inattendu — {client}")
+            differences.append(f"inattendu — {logical}")
             continue
         with _hold(path, info) as folder:
             for item in folder.entries():
                 name = f"{client}/{item}"
-                info = _entry(path / item, name)
+                logical = client if portable and name not in files else name
+                info = _entry(path / item, logical)
                 if name not in files:
-                    differences.append(f"inattendu — {name}")
+                    differences.append(f"inattendu — {logical}")
                     continue
                 missing.remove(name)
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
@@ -344,14 +353,16 @@ def _publish(path: Path, parent: _Directory, files: dict[str, bytes]) -> None:
         _cleanup(owned, roots, delivered)
 
 
-def deliver(root: Path, out: str, files: dict[str, bytes], target: str, check: bool) -> list[str]:
-    path, parent, info = _destination(root, out, files)
+def deliver(
+    root: Path, out: str, files: dict[str, bytes], target: str, check: bool, *, portable: bool = False,
+) -> list[str]:
+    path, parent, info = _destination(root, out, files, portable=portable)
     with _hold(parent, info) as directory:
         if path == parent:
             if check:
-                return _differences(directory, files, target)
+                return _differences(directory, files, target, portable=portable)
             if directory.entries():
-                changes = _differences(directory, files, "both")
+                changes = _differences(directory, files, "both", portable=portable)
                 if changes:
                     raise OutputError(
                         "\n".join(changes) + "\nConflit — choisir une nouvelle destination --out."

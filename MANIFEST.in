@@ -1,4 +1,6 @@
 include MANIFEST.in tools/check_distribution.py
+include examples/portable/profiles.toml
+include docs/contracts/portable.md
 include docs/architecture/caa.md docs/provenance.md
 include docs/contracts/doctor.md docs/contracts/history.md docs/contracts/memory.md
 include docs/contracts/profiles.md docs/contracts/reading.md docs/contracts/recovery.md

@@ -1,4 +1,4 @@
-"""Déclaration de rendu v1 et composition de la mission commune."""
+"""Déclaration v1, validation des cibles et assemblage commun des instructions."""
 
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -75,6 +75,21 @@ def _target(client: str, table) -> Target:
     return Target(name, filename)
 
 
+def validate_targets(fields: dict, names: set, paths: set) -> dict[str, Target]:
+    targets = {}
+    for client in TARGETS:
+        with _at(client):
+            target = _target(client, fields[client])
+            alias = (client, target.name.casefold())
+            path = (client, target.filename.casefold())
+            if alias in names or path in paths:
+                raise InvalidProject("target_collision")
+            names.add(alias)
+            paths.add(path)
+            targets[client] = target
+    return targets
+
+
 def _references(values, seen: set[str]) -> tuple[str, ...]:
     if not isinstance(values, list):
         raise InvalidProject("invalid_reference")
@@ -107,17 +122,7 @@ def parse_profiles(text: str, role_id: str) -> Profile:
             raise InvalidProject("invalid_description")
         if fields["result_fields"] != list(RESULT_FIELDS):
             raise InvalidProject("invalid_result_fields")
-        targets = {}
-        for client in TARGETS:
-            with _at(client):
-                target = _target(client, fields[client])
-                alias = (client, target.name.casefold())
-                path = (client, target.filename.casefold())
-                if alias in names or path in paths:
-                    raise InvalidProject("target_collision")
-                names.add(alias)
-                paths.add(path)
-                targets[client] = target
+        targets = validate_targets(fields, names, paths)
         skills, rules = set(), set()
         profiles[key] = Profile(
             description,
@@ -148,10 +153,14 @@ def compose(
         "Si le ticket est complet et sa clé conforme, rendre un objet JSON avec les seuls "
         f"champs {fields}. Conserver `write_allowed` à `false`."
     )
+    return assemble(profile.description, parts)
+
+
+def assemble(description: str, parts: list[str]) -> Instructions:
     blocks = [part.replace("\r\n", "\n").replace("\r", "\n").strip("\n") for part in parts]
     if len(set(blocks)) != len(blocks):
         raise InvalidProject("duplicate_fragment")
-    return Instructions(profile.description, "\n\n".join(blocks) + "\n")
+    return Instructions(description, "\n\n".join(blocks) + "\n")
 
 
 def _fragments(
