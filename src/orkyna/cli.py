@@ -205,6 +205,9 @@ def _render_command(argv: list[str]) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "eval":
+        from .evaluation.cli import main as eval_main
+        return eval_main(argv[1:])
     if argv and argv[0] == "render":
         return _render_command(argv[1:])
     if argv and argv[0] == "skills":
@@ -227,6 +230,7 @@ def main(argv: list[str] | None = None) -> int:
             command.add_argument("--key", required=True)
     commands.add_parser("render", help="Construire ou vérifier des profils v1, v2 ou v3.")
     commands.add_parser("skills", help="Découvrir ou lire une compétence d’un rôle v3.")
+    commands.add_parser("eval", help="Évaluer des observations, comparer deux lots ou mesurer un rendu.")
     sample = commands.add_parser("sample", allow_abbrev=False,
                                  help="Créer le projet fictif dans un nouveau dossier.")
     sample.add_argument("--out", required=True)

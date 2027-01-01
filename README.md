@@ -93,6 +93,24 @@ Le rendu ne copie aucune procédure et ne configure aucun client. Le
 [contrat des compétences v3](docs/contracts/skills.md) décrit le format
 `SKILL.md`, l'API Python, les contrôles d'accès et les essais natifs.
 
+## Vérifier une modification d’agent
+
+Depuis les sources ou le sdist, rejouer les observations synthétiques de
+[la recette F14](examples/evals/README.md) avec la CLI installée.
+
+```sh
+kit=examples/evals
+orkyna eval run --suite "$kit/suite.toml" --observations "$kit/clean.json"
+orkyna eval compare --suite "$kit/suite.toml" --baseline "$kit/reference.json" --candidate "$kit/candidate.json"
+```
+
+Le premier bilan donne 7/7. La comparaison sort en code 1 malgré le même
+score de 6/7 des deux côtés. La correction de `note` accompagne une régression
+de `simple` qui coûte 255 octets de plus et produit une réponse fausse.
+Le [contrat d’évaluation](docs/contracts/evaluation.md) explique la sonde
+statique v3, les preuves manquantes, les répétitions et le branchement Python.
+Aucun client IA n’est lancé.
+
 ## Essayer le triage avec la wheel locale
 
 Il suffit de recevoir `orkyna-0.0.0-py3-none-any.whl` et de disposer de
@@ -541,7 +559,7 @@ PYTHONPATH=src python3 -B -m unittest discover -s tests -v
 Les tests bloquent les opérations réseau Python par un crochet d’audit, y
 compris dans les sous-processus. Dans les processus qui exécutent la CLI,
 ils interdisent le lancement de commandes. Les écritures et créations de
-répertoires sont bloquées pour `doctor`, `inspect-issue`, `triage`, `skills`,
+répertoires sont bloquées pour `doctor`, `inspect-issue`, `triage`, `skills`, `eval`,
 `render --check` et `render --explain`. Les seuls essais CLI autorisés à écrire sont les rendus
 dans leur espace isolé, `sample` dans sa nouvelle destination et les essais
 explicites de `map build/update --write-index` limités à la carte de test,
@@ -567,7 +585,9 @@ Chacune construit une carte de la boutique fictive, la consulte dans
 d’autres processus, vérifie le refus Mentor et l’actualise. Elle retire
 ensuite la carte avant de rejouer le parcours F08. Elle vérifie aussi le
 rendu v2 du même TOML renommé dans deux dossiers indépendants. Le
-`sdist` fournit les exemples portables v2 et v3. La wheel et `sample` conservent
+`sdist` fournit les exemples portables v2 et v3 et les jeux d’évaluation F14.
+Les deux installations rejouent les bilans et comparaisons F14 hors des sources.
+La wheel et `sample` conservent
 uniquement les ressources du projet de triage.
 Cette étape reste extérieure à `unittest` et aux processus CLI.
 Sous Windows, le lanceur Microsoft Store de Python 3.11 peut rediriger
@@ -647,6 +667,7 @@ Avec `PYTHONPATH=src` seul, utiliser directement le projet de la racine.
 | Distribution | `orkyna 0.0.0` de développement, Python ≥ 3.11, bibliothèque standard à l’exécution | F09 essayé localement sous Windows sur les sources avec 3.11.9 et 3.12.14. Archive et deux installations avec 3.12.14 et setuptools 84.2.1. |
 | CI Linux | Matrice 3.11 et 3.12 | Socle, `web`, `mcp`, `web,mcp`, `skills` et les trois extensions ensemble. |
 | [Compétences v3](docs/contracts/skills.md) | Découverte, activation et ressource explicite | Lecture locale avec PyYAML 6.0.3. Vérifier la découverte et les droits dans chaque session native. |
+| [Évaluation F14](docs/contracts/evaluation.md) | CLI `eval run/compare/probe`, API Python, schémas v1 | Notation hors ligne. Codes 0 succès, 1 échec, 2 entrée invalide, 3 incomplet ou non comparable. Essais connectés distincts. |
 | CLI | `orkyna` et `python3 -m orkyna`, `sample`, `doctor`, `inspect-issue`, `triage`, `render` | Installations locales, code 0 en cas de succès, 2 pour un refus, 1 pour une dérive de `render --check`. |
 | [Projet](docs/contracts/v1.md) et [lecture](docs/contracts/reading.md) | TOML J0 sans version ou v1, direct historique ou avec ID, enveloppe historique ou v2 | Tests sur fichiers synthétiques. Le catalogue local de `sample` associe `T1` à `Bug`. |
 | [Profils v1](docs/contracts/profiles.md) et [v2](docs/contracts/portable.md) | Triage v1 ou rôles autonomes v2, Codex TOML et Copilot `.agent.md` | Témoins F02 et lots vérifiés. Codex a découvert les trois rôles v2 et délégué à chacun. Seule la conception des tests a abouti. [Essais Copilot et confinement à vérifier](docs/contracts/portable.md#relevé-du-1er-janvier-2027). |

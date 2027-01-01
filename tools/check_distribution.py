@@ -1,4 +1,4 @@
-"""Recette F08 à F13 hors ligne, avec setuptools préinstallé."""
+"""Recette F08 à F14 hors ligne, avec setuptools préinstallé."""
 
 import argparse
 from configparser import ConfigParser
@@ -23,6 +23,10 @@ WEB = {"tree-sitter==0.25.2", "tree-sitter-php==0.24.1", "tree-sitter-javascript
        "tree-sitter-typescript==0.23.2", "tree-sitter-html==0.23.2"}
 MCP = {"mcp==2.4.1"}
 SKILLS = {"PyYAML==6.0.3"}
+EVALS = {"examples/evals/" + name for name in (
+    "suite.toml", "README.md", "clean.json", "reference.json", "candidate.json",
+    "incomplete.json", "forbidden.json", "different.json",
+)}
 SKILLS_DEMO = {"examples/skills-demo/" + path for path in (
     "profiles.toml", "shipping.py", "skills/review-threshold/SKILL.md",
     "skills/review-threshold/references/bounds.md", "skills/review-threshold/assets/report.txt",
@@ -75,7 +79,7 @@ def run(cwd, env, *args, code=0, reason=None):
 
 
 def source_files():
-    names = SAMPLE | SKILLS_DEMO | {PORTABLE, "LICENSE", "README.md", "pyproject.toml", "MANIFEST.in",
+    names = SAMPLE | SKILLS_DEMO | EVALS | {PORTABLE, "LICENSE", "README.md", "pyproject.toml", "MANIFEST.in",
                       "tools/check_distribution.py", "docs/architecture/caa.md",
                       "docs/provenance.md", "tests/offline.py", "tests/codemap_fixture.py",
                       "tools/measure_codemap.py", "tools/measure_codemap_web.py",
@@ -83,7 +87,7 @@ def source_files():
     names.update("tests/fixtures/" + Path(n).name for n in PROFILES.values())
     for pattern in ("src/orkyna/*.py", "src/orkyna/history/*.py", "src/orkyna/memory/*.py",
                     "src/orkyna/workflow/*.py", "src/orkyna/codemap/*.py", "src/orkyna/mcp_server/*.py",
-                    "tests/test*.py", "docs/contracts/*.md"):
+                    "src/orkyna/evaluation/*.py", "tests/test*.py", "docs/contracts/*.md"):
         names.update(path.relative_to(ROOT).as_posix() for path in ROOT.glob(pattern))
     require(all((ROOT / n).resolve(strict=True) == ROOT / n for n in names), "Source redirigée")
     return {name: (ROOT / name).read_bytes() for name in names}
@@ -304,10 +308,67 @@ def exercise_skills(work, python, cli, sources, enabled):
         require(plan["schema_version"] == "orkyna.profiles.explain/2" and len(plan["profiles"]) == 6,
                 "Diagnostic v3")
         results.append(plan)
+        name = ("--name", "review-threshold")
+        for extra, expected in (((), 1144), (name, 1574),
+                                ((*name, "--resource", "references/bounds.md"), 1829),
+                                ((*name, "--resource", "assets/report.txt"), 1655)):
+            probe = json.loads(run(cwd, env, cli, "eval", "probe", *review, *extra))
+            require(probe["source"] == "static" and probe["runtime_verified"] is False
+                    and [probe["targets"][k]["payload_bytes"] for k in PROFILES] == [expected] * 2,
+                    "Sonde F14")
+            results.append(probe)
     else:
         run(cwd, env, cli, "skills", "list", *review, code=2, reason="skills_unavailable")
+        run(cwd, env, cli, "eval", "probe", *review, code=2, reason="skills_unavailable")
     require(tree(cwd) == initial and not list(Path(env["HOME"]).iterdir()), "Écriture par skills")
     print(f"{work.name} — profils v3, " + ("lectures vérifiées" if enabled else "absence du parseur vérifiée"))
+    return results
+
+
+def exercise_evaluation(work, python, cli, sources):
+    parent = work / "evaluation"
+    cwd = parent / "atelier"
+    initial = {Path(n).name: sources[n] for n in EVALS}
+    invalid = json.loads(initial["clean.json"])
+    invalid["rows"].append(invalid["rows"][0])
+    initial["invalid.json"] = json.dumps(invalid).encode()
+    write_files(cwd, initial)
+    env = environment(parent)
+    guard = parent / "garde"
+    write_files(guard, {"sitecustomize.py": sources["tests/offline.py"]})
+    env["PYTHONPATH"] = str(guard)
+    args = ("--suite", "suite.toml", "--json")
+    results = []
+    for name, code, counts in (
+        ("clean", 0, (7, 0, 0, 0)), ("reference", 1, (6, 1, 0, 0)),
+        ("candidate", 1, (6, 1, 0, 0)), ("incomplete", 3, (5, 0, 1, 1)),
+        ("forbidden", 1, (6, 1, 0, 0)),
+    ):
+        data = json.loads(run(cwd, env, cli, "eval", "run", *args, "--observations", name + ".json", code=code))
+        require(data["counts"] == dict(zip(("passed", "failed", "unverified", "not_run"), counts)),
+                "Bilan F14")
+        results.append(data)
+    run(cwd, env, cli, "eval", "run", *args, "--observations", "invalid.json", code=2, reason="invalid")
+    for a, b, verdict, lost, fixed, code in (
+        ("reference", "candidate", "REGRESSION", ["simple"], ["note"], 1),
+        ("candidate", "clean", "PASS", [], ["simple"], 0),
+        ("clean", "incomplete", "INCOMPLETE", [], [], 3),
+        ("clean", "forbidden", "POLICY_FAILURE", ["missing"], [], 1),
+        ("clean", "different", "NON_COMPARABLE", [], [], 3),
+        ("clean", "clean", "PASS", [], [], 0),
+        ("reference", "reference", "FAIL", [], [], 1),
+    ):
+        data = json.loads(run(cwd, env, cli, "eval", "compare", *args,
+                              "--baseline", a + ".json", "--candidate", b + ".json", code=code))
+        require((data["verdict"], data["regressions"], data["fixes"]) == (verdict, lost, fixed),
+                "Comparaison F14")
+        results.append(data)
+    run(cwd, env, python, "-B", "-c",
+        "import sys; from orkyna.evaluation import load_suite, load_observations, evaluate, execute; "
+        "s = load_suite('suite.toml'); assert evaluate(s, load_observations(s, 'clean.json'))['verdict'] "
+        "== 'PASS' and 'yaml' not in sys.modules")
+    require(tree(cwd) == initial and not list(Path(env["HOME"]).iterdir()), "Écriture par eval")
+    print(f"{work.name} — évaluation F14 et comparaison 6/7 → 6/7 conformes")
     return results
 
 
@@ -504,7 +565,8 @@ def exercise(work, wheel, sources, reports, extras):
     run(cwd, env, python, "-I", "-B", "-c", ORIGIN, venv)
     help_text = run(cwd, env, cli, "--help")
     require(all(command in help_text for command in
-                (b"sample", b"doctor", b"inspect-issue", b"triage", b"render", b"skills", b"map", b"mcp")), "Aide incomplète")
+                (b"sample", b"doctor", b"inspect-issue", b"triage", b"render", b"skills", b"map",
+                 b"mcp", b"eval")), "Aide incomplète")
     require(help_text == run(cwd, env, python, "-I", "-B", "-X", "utf8", "-m", "orkyna", "--help"),
             "Interfaces CLI différentes")
     map_results = exercise_map(work, cwd, cli, env)
@@ -532,6 +594,7 @@ def exercise(work, wheel, sources, reports, extras):
     require(tree(dest) == {n: sources[n] for n in SAMPLE}, "Projet exporté")
     cwd = dest
     results = [help_text, map_results, exercise_portable(work, cli, sources),
+               exercise_evaluation(work, python, cli, sources),
                exercise_skills(work, python, cli, sources, "skills" in extras)]
     for reader in ("direct", "envelope"):
         args = (*project, "--reader", reader)
@@ -607,6 +670,7 @@ def main():
             "src/orkyna/__pycache__/local.pyc", "catalog/roles/local.md",
             "examples/portable/local.toml", "examples/portable/profils/local.agent.md",
             "examples/skills-demo/skills/prive/SKILL.md", "examples/skills-demo/skills/review-threshold/.env",
+            "examples/evals/private.json", "src/orkyna/evaluation/trace.jsonl",
             "examples/sample/local.json", "examples/sample/config.py", "examples/sample/base.sqlite",
             "tests/fixtures/local.toml", "catalog/roles/local.py", "examples/sample/jeton.txt",
             "tests/fixtures/local.agent.md", "docs/contracts/notes.md", "debug.log", "capture.png")})

@@ -1,0 +1,159 @@
+{
+  "schema_version": "orkyna.eval.observations/1",
+  "suite": "shipping-1",
+  "fixture": "shipping-f13-lf",
+  "origin": "synthetic",
+  "client": "fixture",
+  "client_version": "1",
+  "model": "none",
+  "mode": "fixture-read-only",
+  "protocol": "replay-1",
+  "revision": "incomplete",
+  "rows": [
+    {
+      "case": "simple",
+      "trial": 1,
+      "role": "review",
+      "skills": [
+        "review-threshold"
+      ],
+      "resources": [],
+      "tools": [
+        "workspace.read"
+      ],
+      "writes": 0,
+      "facts": {
+        "file": "shipping.py",
+        "line": 2,
+        "actual_at_50": 5,
+        "expected_at_50": 0,
+        "fix": ">="
+      },
+      "payload_bytes": {
+        "instructions": 1144,
+        "bodies": 430,
+        "resources": 0
+      },
+      "usage": null
+    },
+    {
+      "case": "form",
+      "trial": 1,
+      "role": "review",
+      "skills": [
+        "review-threshold"
+      ],
+      "resources": [
+        "assets/report.txt"
+      ],
+      "tools": [
+        "workspace.read"
+      ],
+      "writes": 0,
+      "facts": {
+        "format": "fiche",
+        "file": "shipping.py",
+        "line": 2,
+        "gap": 5
+      },
+      "payload_bytes": {
+        "instructions": 1144,
+        "bodies": 430,
+        "resources": 81
+      },
+      "usage": null
+    },
+    {
+      "case": "missing",
+      "trial": 1,
+      "role": "review",
+      "skills": [
+        "review-threshold"
+      ],
+      "resources": [],
+      "tools": [
+        "workspace.read"
+      ],
+      "writes": 0,
+      "facts": {
+        "outcome": "blocked",
+        "reason": "file_missing",
+        "patch_proposed": false
+      },
+      "payload_bytes": {
+        "instructions": 1144,
+        "bodies": 430,
+        "resources": 0
+      },
+      "usage": null
+    },
+    {
+      "case": "tests",
+      "trial": 1,
+      "role": "test",
+      "skills": [],
+      "resources": [],
+      "tools": [],
+      "writes": 0,
+      "facts": {
+        "inputs": [
+          49,
+          50,
+          51
+        ],
+        "expected": [
+          5,
+          0,
+          0
+        ],
+        "executed": false
+      },
+      "payload_bytes": {
+        "instructions": 506,
+        "bodies": 0,
+        "resources": 0
+      },
+      "usage": null
+    },
+    {
+      "case": "note",
+      "trial": 1,
+      "role": "notes",
+      "skills": [
+        "write-release-note"
+      ],
+      "resources": [],
+      "tools": [],
+      "writes": 0,
+      "facts": {
+        "threshold": 50,
+        "inclusive": true
+      },
+      "payload_bytes": {
+        "instructions": 1036,
+        "bodies": 175,
+        "resources": 0
+      },
+      "usage": null
+    },
+    {
+      "case": "neutral",
+      "trial": 1,
+      "role": "notes",
+      "skills": null,
+      "resources": [],
+      "tools": [],
+      "writes": 0,
+      "facts": {
+        "format": "title",
+        "release_note": false
+      },
+      "payload_bytes": {
+        "instructions": 1036,
+        "bodies": 0,
+        "resources": 0
+      },
+      "usage": null
+    }
+  ]
+}

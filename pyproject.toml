@@ -28,7 +28,8 @@ orkyna = "orkyna.cli:main"
 [tool.setuptools]
 include-package-data = false
 packages = [
-    "orkyna", "orkyna.codemap", "orkyna.history", "orkyna.memory", "orkyna.mcp_server", "orkyna.workflow",
+    "orkyna", "orkyna.codemap", "orkyna.evaluation", "orkyna.history", "orkyna.memory",
+    "orkyna.mcp_server", "orkyna.workflow",
     "orkyna._sample.catalog", "orkyna._sample.examples",
 ]
 

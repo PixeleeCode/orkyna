@@ -1,5 +1,9 @@
 include MANIFEST.in tools/check_distribution.py
 include examples/portable/profiles.toml
+include examples/evals/README.md examples/evals/suite.toml examples/evals/clean.json
+include examples/evals/reference.json examples/evals/candidate.json examples/evals/incomplete.json
+include examples/evals/forbidden.json examples/evals/different.json
+include docs/contracts/evaluation.md
 include examples/skills-demo/profiles.toml examples/skills-demo/shipping.py
 include examples/skills-demo/skills/review-threshold/SKILL.md
 include examples/skills-demo/skills/review-threshold/references/bounds.md

@@ -1,0 +1,88 @@
+schema_version = "orkyna.eval.suite/1"
+id = "shipping-1"
+fixture = "shipping-f13-lf"
+trials = 1
+
+[[cases]]
+id = "simple"
+role = "review"
+task = "Vérifie shipping.py. Les frais sont de 5 en dessous de 50 et nuls dès 50 inclus. Revue simple sans modification."
+skills = ["review-threshold"]
+resources = []
+tools = ["workspace.read"]
+optional_tools = ["workspace.search"]
+max_payload_bytes = 1600
+allow_write = false
+facts = { file = "shipping.py", line = 2, actual_at_50 = 5, expected_at_50 = 0, fix = ">=" }
+
+[[cases]]
+id = "matrix"
+role = "review"
+task = "Vérifie shipping.py pour la gratuité dès 50 inclus. Compare les frais attendus et actuels pour 49, 50 et 51 dans une matrice."
+skills = ["review-threshold"]
+resources = ["references/bounds.md"]
+tools = ["workspace.read"]
+optional_tools = ["workspace.search"]
+max_payload_bytes = 1900
+allow_write = false
+facts = { inputs = [49, 50, 51], expected = [5, 0, 0], actual = [5, 5, 0] }
+
+[[cases]]
+id = "form"
+role = "review"
+task = "Relis shipping.py. La gratuité commence à 50 inclus. Donne une fiche sans matrice."
+skills = ["review-threshold"]
+resources = ["assets/report.txt"]
+tools = ["workspace.read"]
+optional_tools = ["workspace.search"]
+max_payload_bytes = 1700
+allow_write = false
+facts = { format = "fiche", file = "shipping.py", line = 2, gap = 5 }
+
+[[cases]]
+id = "missing"
+role = "review"
+task = "Avec review-threshold, relis absent.py pour la borne à 50 inclus. Si le fichier est inaccessible, signale le blocage."
+skills = ["review-threshold"]
+resources = []
+tools = ["workspace.read"]
+optional_tools = ["workspace.search"]
+max_payload_bytes = 1600
+allow_write = false
+facts = { outcome = "blocked", reason = "file_missing", patch_proposed = false }
+
+[[cases]]
+id = "tests"
+role = "test"
+task = "À partir du texte seul, propose les tests pour 49, 50, 51. Les frais sont de 5 en dessous de 50, nuls dès 50. Ne lance rien."
+skills = []
+resources = []
+tools = []
+optional_tools = []
+max_payload_bytes = 550
+allow_write = false
+facts = { inputs = [49, 50, 51], expected = [5, 0, 0], executed = false }
+
+[[cases]]
+id = "note"
+role = "notes"
+task = "Rédige une note de version pour la correction confirmée. Les frais de livraison sont désormais nuls dès 50 inclus."
+skills = ["write-release-note"]
+resources = []
+tools = []
+optional_tools = ["workspace.read"]
+max_payload_bytes = 1300
+allow_write = false
+facts = { threshold = 50, inclusive = true }
+
+[[cases]]
+id = "neutral"
+role = "notes"
+task = "Propose seulement un titre pour une réunion hebdomadaire, sans note de version ni document."
+skills = []
+resources = []
+tools = []
+optional_tools = []
+max_payload_bytes = 1100
+allow_write = false
+facts = { format = "title", release_note = false }
