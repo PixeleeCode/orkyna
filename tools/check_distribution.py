@@ -1,4 +1,4 @@
-"""Recette F08 à F12 hors ligne, avec setuptools préinstallé."""
+"""Recette F08 à F13 hors ligne, avec setuptools préinstallé."""
 
 import argparse
 from configparser import ConfigParser
@@ -22,6 +22,12 @@ PROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["
 WEB = {"tree-sitter==0.25.2", "tree-sitter-php==0.24.1", "tree-sitter-javascript==0.25.0",
        "tree-sitter-typescript==0.23.2", "tree-sitter-html==0.23.2"}
 MCP = {"mcp==2.4.1"}
+SKILLS = {"PyYAML==6.0.3"}
+SKILLS_DEMO = {"examples/skills-demo/" + path for path in (
+    "profiles.toml", "shipping.py", "skills/review-threshold/SKILL.md",
+    "skills/review-threshold/references/bounds.md", "skills/review-threshold/assets/report.txt",
+    "skills/write-release-note/SKILL.md",
+)}
 SAMPLE = {
     "catalog/roles/triage.md", "examples/sample/orkyna.toml", "examples/sample/profiles.toml",
     "examples/sample/direct.json", "examples/sample/envelope.json",
@@ -69,7 +75,7 @@ def run(cwd, env, *args, code=0, reason=None):
 
 
 def source_files():
-    names = SAMPLE | {PORTABLE, "LICENSE", "README.md", "pyproject.toml", "MANIFEST.in",
+    names = SAMPLE | SKILLS_DEMO | {PORTABLE, "LICENSE", "README.md", "pyproject.toml", "MANIFEST.in",
                       "tools/check_distribution.py", "docs/architecture/caa.md",
                       "docs/provenance.md", "tests/offline.py", "tests/codemap_fixture.py",
                       "tools/measure_codemap.py", "tools/measure_codemap_web.py",
@@ -106,7 +112,7 @@ def metadata(files, meta, entry, license_file):
                 "Summary": PROJECT["description"]}
     for field, value in expected.items():
         require(info.get_all(field) == [value], f"Métadonnée incorrecte — {field}")
-    extras = {"web": WEB, "mcp": MCP}
+    extras = {"web": WEB, "mcp": MCP, "skills": SKILLS}
     require(sorted(info.get_all("Provides-Extra", [])) == sorted(extras), "Extra inattendu")
     dependencies = info.get_all("Requires-Dist", [])
     for extra, packages in extras.items():
@@ -264,6 +270,47 @@ def exercise_portable(work, cli, sources):
     return results[0]
 
 
+def exercise_skills(work, python, cli, sources, enabled):
+    parent = work / "competences"
+    cwd = parent / "atelier"
+    initial = {n.removeprefix("examples/skills-demo/"): sources[n] for n in SKILLS_DEMO}
+    write_files(cwd, initial)
+    env = environment(parent)
+    guard = parent / "garde"
+    write_files(guard, {"sitecustomize.py": sources["tests/offline.py"]})
+    env["PYTHONPATH"] = str(guard)
+    args = ("--profiles", "profiles.toml", "--skills-root", "skills")
+    review = (*args, "--role", "review", "--json")
+    # Une dépendance transitive ne doit jamais provoquer un import sur le parcours sans fiche.
+    run(cwd, env, python, "-B", "-c",
+        "import sys; from orkyna.cli import main; assert main(sys.argv[1:]) == 0; "
+        "assert 'yaml' not in sys.modules", "skills", "list", *args, "--role", "test")
+    results = []
+    if enabled:
+        for action, extra, marker in (
+            ("list", (), None),
+            ("load", ("--name", "review-threshold"), "BORNE-13"),
+            ("resource", ("--name", "review-threshold", "--path", "references/bounds.md"), "MATRICE-13"),
+        ):
+            data = json.loads(run(cwd, env, cli, "skills", action, *review, *extra))
+            require(data["schema_version"] == f"orkyna.skills.{action}/1", "Schéma de lecture v3")
+            if marker:
+                require(marker in data.get("body", data.get("content", "")), "Lecture v3")
+            else:
+                require([s["name"] for s in data["skills"]] == ["review-threshold"]
+                        and data["missing_optional"] == ["check-rounding"], "Filtrage v3")
+            results.append(data)
+        plan = json.loads(run(cwd, env, cli, "render", *args, "--target", "both", "--explain"))
+        require(plan["schema_version"] == "orkyna.profiles.explain/2" and len(plan["profiles"]) == 6,
+                "Diagnostic v3")
+        results.append(plan)
+    else:
+        run(cwd, env, cli, "skills", "list", *review, code=2, reason="skills_unavailable")
+    require(tree(cwd) == initial and not list(Path(env["HOME"]).iterdir()), "Écriture par skills")
+    print(f"{work.name} — profils v3, " + ("lectures vérifiées" if enabled else "absence du parseur vérifiée"))
+    return results
+
+
 def exercise_map(work, cwd, cli, env):
     # Seul le processus de recette importe la fabrique. La CLI installée n'a pas de PYTHONPATH.
     sys.path.insert(0, str(ROOT / "tests"))
@@ -369,7 +416,10 @@ if (sys.prefix == sys.base_prefix or Path(sys.prefix) != target
 
 
 def install_wheel(venv, cwd, setup, wheel, extras):
-    run(cwd, setup, PYTHON, "-I", "-B", "-m", "venv", "--without-pip", venv)
+    # Le lanceur du Store peut perdre le chemin de base dans l'environnement
+    # minimal du sous-processus. Le résoudre avant d'isoler le profil Windows.
+    launcher = getattr(sys, "_base_executable", PYTHON) if os.name == "nt" else PYTHON
+    run(cwd, setup, launcher, "-I", "-B", "-m", "venv", "--without-pip", venv)
     folder = venv / ("Scripts" if os.name == "nt" else "bin")
     python = folder / ("python.exe" if os.name == "nt" else "python")
     cli = folder / ("orkyna.exe" if os.name == "nt" else "orkyna")
@@ -454,7 +504,7 @@ def exercise(work, wheel, sources, reports, extras):
     run(cwd, env, python, "-I", "-B", "-c", ORIGIN, venv)
     help_text = run(cwd, env, cli, "--help")
     require(all(command in help_text for command in
-                (b"sample", b"doctor", b"inspect-issue", b"triage", b"render", b"map", b"mcp")), "Aide incomplète")
+                (b"sample", b"doctor", b"inspect-issue", b"triage", b"render", b"skills", b"map", b"mcp")), "Aide incomplète")
     require(help_text == run(cwd, env, python, "-I", "-B", "-X", "utf8", "-m", "orkyna", "--help"),
             "Interfaces CLI différentes")
     map_results = exercise_map(work, cwd, cli, env)
@@ -481,7 +531,8 @@ def exercise(work, wheel, sources, reports, extras):
     run(cwd, env, cli, "sample", "--out", dest)
     require(tree(dest) == {n: sources[n] for n in SAMPLE}, "Projet exporté")
     cwd = dest
-    results = [help_text, map_results, exercise_portable(work, cli, sources)]
+    results = [help_text, map_results, exercise_portable(work, cli, sources),
+               exercise_skills(work, python, cli, sources, "skills" in extras)]
     for reader in ("direct", "envelope"):
         args = (*project, "--reader", reader)
         results.append(doctor(args))
@@ -533,9 +584,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--web-wheels", type=Path, help="Répertoire local des cinq wheels web")
     parser.add_argument("--mcp-wheels", type=Path, help="Wheels locales du SDK MCP et de ses dépendances")
+    parser.add_argument("--skills-wheels", type=Path, help="Répertoire local de la wheel PyYAML")
     options = parser.parse_args()
     extras = {key: path.resolve(strict=True) for key, path in
-              (("web", options.web_wheels), ("mcp", options.mcp_wheels)) if path}
+              (("web", options.web_wheels), ("mcp", options.mcp_wheels),
+               ("skills", options.skills_wheels)) if path}
     require(all(path.is_dir() for path in extras.values()), "Répertoire de wheels absent")
     require(__debug__, "Les assertions du pilote MCP doivent rester actives")
     print("Configuration", " + ".join(extras) or "socle seul")
@@ -553,6 +606,7 @@ def main():
             "src/orkyna/.env", "src/orkyna/codemap/prive.json", "src/orkyna/mcp_server/prive.json",
             "src/orkyna/__pycache__/local.pyc", "catalog/roles/local.md",
             "examples/portable/local.toml", "examples/portable/profils/local.agent.md",
+            "examples/skills-demo/skills/prive/SKILL.md", "examples/skills-demo/skills/review-threshold/.env",
             "examples/sample/local.json", "examples/sample/config.py", "examples/sample/base.sqlite",
             "tests/fixtures/local.toml", "catalog/roles/local.py", "examples/sample/jeton.txt",
             "tests/fixtures/local.agent.md", "docs/contracts/notes.md", "debug.log", "capture.png")})
@@ -569,6 +623,10 @@ def main():
         if "mcp" in extras:
             transport = {t for t in tested if t.startswith("test_mcp_stdio.Transport.")}
             require(transport - set(skipped), "Aucun test du transport MCP exécuté")
+        if "skills" in extras:
+            for number in range(55, 61):
+                require(any(t.startswith("test_skills.") and f".test_t{number}_" in t
+                            and t not in skipped for t in tested), f"Contrôle T{number} non exécuté")
         require(not list(Path(env["HOME"]).iterdir()), "Écriture dans le profil de construction")
         print(f"Python {sys.version.split()[0]} — mêmes {len(ids)} tests, "
               f"suite du sdist réussie ({len(skipped)} ignorés)")

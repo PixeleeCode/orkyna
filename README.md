@@ -55,7 +55,7 @@ Dans [l’exemple à trois rôles](examples/portable/profiles.toml), modifier
 `rules.evidence` change seulement les profils de `review` et `implement`.
 `--role review` limite le lot après validation du fichier entier.
 
-`--profiles` exige la version 2. `--project sample` conserve le
+`--profiles` accepte la version 2 et la version 3 avec compétences. `--project sample` conserve le
 [triage v1](docs/contracts/profiles.md). Le code 0 confirme le rendu,
 le diagnostic ou la conformité du lot. Le code 1 signale une dérive en
 `--check`, le code 2 une erreur, par exemple un outil inconnu.
@@ -65,6 +65,33 @@ parente. Pour Copilot, contrôler les alias et la liste vide dans le moteur
 de session utilisé. Relire le TOML et les deux profils avant chargement.
 Le [contrat v2 et la recette des clients](docs/contracts/portable.md)
 précisent les limites et les preuves à recueillir.
+
+## Charger une compétence à la demande
+
+Avec Python 3.11 ou 3.12 dans un environnement isolé, placer la wheel
+Orkyna et celle de PyYAML 6.0.3 dans `wheels/`. Depuis le dépôt ou le
+`sdist`, essayer le [jeu de revue de seuil](examples/skills-demo/profiles.toml).
+
+```sh
+python3 -m pip install --no-index --find-links "$PWD/wheels" "$PWD/wheels/orkyna-0.0.0-py3-none-any.whl[skills]"
+demo=examples/skills-demo
+lecture() {
+  operation="$1"
+  shift
+  orkyna skills "$operation" --profiles "$demo/profiles.toml" --skills-root "$demo/skills" --role review --json "$@"
+}
+lecture list
+lecture load --name review-threshold
+lecture resource --name review-threshold --path references/bounds.md
+orkyna render --profiles "$demo/profiles.toml" --skills-root "$demo/skills" --target both --explain
+```
+
+Le catalogue contient la description de la revue. Pour une revue simple,
+s'arrêter après `load`. Seule la demande de matrice nécessite `bounds.md`.
+Le rôle `notes` dispose de sa propre compétence et `test` travaille sans outil.
+Le rendu ne copie aucune procédure et ne configure aucun client. Le
+[contrat des compétences v3](docs/contracts/skills.md) décrit le format
+`SKILL.md`, l'API Python, les contrôles d'accès et les essais natifs.
 
 ## Essayer le triage avec la wheel locale
 
@@ -514,7 +541,7 @@ PYTHONPATH=src python3 -B -m unittest discover -s tests -v
 Les tests bloquent les opérations réseau Python par un crochet d’audit, y
 compris dans les sous-processus. Dans les processus qui exécutent la CLI,
 ils interdisent le lancement de commandes. Les écritures et créations de
-répertoires sont bloquées pour `doctor`, `inspect-issue`, `triage` et
+répertoires sont bloquées pour `doctor`, `inspect-issue`, `triage`, `skills`,
 `render --check` et `render --explain`. Les seuls essais CLI autorisés à écrire sont les rendus
 dans leur espace isolé, `sample` dans sa nouvelle destination et les essais
 explicites de `map build/update --write-index` limités à la carte de test,
@@ -540,17 +567,28 @@ Chacune construit une carte de la boutique fictive, la consulte dans
 d’autres processus, vérifie le refus Mentor et l’actualise. Elle retire
 ensuite la carte avant de rejouer le parcours F08. Elle vérifie aussi le
 rendu v2 du même TOML renommé dans deux dossiers indépendants. Le
-`sdist` fournit l’exemple portable. La wheel et `sample` conservent
+`sdist` fournit les exemples portables v2 et v3. La wheel et `sample` conservent
 uniquement les ressources du projet de triage.
 Cette étape reste extérieure à `unittest` et aux processus CLI.
-Sous Windows, le lanceur Microsoft Store de Python 3.11 a parfois
-redirigé un environnement imbriqué vers son parent. La recette vérifie
-le préfixe et les dossiers d’installation avant d’installer la wheel.
+Sous Windows, le lanceur Microsoft Store de Python 3.11 peut rediriger
+un environnement imbriqué vers son parent. La recette utilise l'interpréteur
+de base pour créer les environnements, puis vérifie le préfixe et les
+dossiers d'installation avant toute installation.
 En cas de refus, relancer la recette avec le chemin explicite de
 l’interpréteur CPython classique dans un environnement neuf.
 
 ```sh
 python3 -B tools/check_distribution.py
+```
+
+Pour F13, préparer les wheels de construction et de PyYAML comme dans
+la CI. L'indicateur impose le parseur dans les tests des sources. L'option
+de distribution l'impose pour l'archive et les deux installations.
+
+```sh
+python3 -m pip install --no-index --find-links "$PWD/wheels" "PyYAML==6.0.3"
+ORKYNA_REQUIRE_SKILLS=1 PYTHONPATH=src python3 -B -m unittest discover -s tests -v
+python3 -B tools/check_distribution.py --skills-wheels "$PWD/wheels"
 ```
 
 Pour tester F10, préparer séparément les wheels adaptées à l’interpréteur
@@ -607,7 +645,8 @@ Avec `PYTHONPATH=src` seul, utiliser directement le projet de la racine.
 | Surface | Version ou format | Portée des vérifications |
 | --- | --- | --- |
 | Distribution | `orkyna 0.0.0` de développement, Python ≥ 3.11, bibliothèque standard à l’exécution | F09 essayé localement sous Windows sur les sources avec 3.11.9 et 3.12.14. Archive et deux installations avec 3.12.14 et setuptools 84.2.1. |
-| CI Linux | Matrice 3.11 et 3.12 | Socle, `web`, `mcp` et `web,mcp`. L’exécution distante de F12 reste à vérifier. |
+| CI Linux | Matrice 3.11 et 3.12 | Socle, `web`, `mcp`, `web,mcp`, `skills` et les trois extensions ensemble. |
+| [Compétences v3](docs/contracts/skills.md) | Découverte, activation et ressource explicite | Lecture locale avec PyYAML 6.0.3. Vérifier la découverte et les droits dans chaque session native. |
 | CLI | `orkyna` et `python3 -m orkyna`, `sample`, `doctor`, `inspect-issue`, `triage`, `render` | Installations locales, code 0 en cas de succès, 2 pour un refus, 1 pour une dérive de `render --check`. |
 | [Projet](docs/contracts/v1.md) et [lecture](docs/contracts/reading.md) | TOML J0 sans version ou v1, direct historique ou avec ID, enveloppe historique ou v2 | Tests sur fichiers synthétiques. Le catalogue local de `sample` associe `T1` à `Bug`. |
 | [Profils v1](docs/contracts/profiles.md) et [v2](docs/contracts/portable.md) | Triage v1 ou rôles autonomes v2, Codex TOML et Copilot `.agent.md` | Témoins F02 et lots vérifiés. Codex a découvert les trois rôles v2 et délégué à chacun. Seule la conception des tests a abouti. [Essais Copilot et confinement à vérifier](docs/contracts/portable.md#relevé-du-1er-janvier-2027). |

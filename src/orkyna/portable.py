@@ -1,9 +1,10 @@
-"""Déclarations autonomes v2. Aucune découverte de projet ni décision de mandat."""
+"""Déclarations autonomes v2 et v3. Aucune découverte implicite de projet."""
 
 from dataclasses import dataclass
 import os
 from pathlib import Path, PureWindowsPath
 import stat
+import unicodedata
 
 from .output import OutputError, _entry, _hold
 from .profiles import TARGETS, Instructions, Target, _at, assemble, validate_targets
@@ -14,6 +15,7 @@ MAX_BYTES = 256 * 1024
 MAX_ROLES = 64
 MAX_ID = 64
 MAX_BODY = 30_000
+MAX_SKILLS = 64
 EFFECTS = {"workspace.read": "read", "workspace.search": "read", "workspace.edit": "write"}
 REQUIRED = {"description", "mission", "result", "rules", "tools", "permissions"}
 
@@ -26,6 +28,28 @@ class PortableRole:
     permissions: tuple[str, ...]
     instructions: Instructions
     targets: dict[str, Target]
+    schema_version: int = 2
+    required_skills: tuple[str, ...] = ()
+    optional_skills: tuple[str, ...] = ()
+
+
+def skill_name(value: str) -> str:
+    """Identité logique NFKC, jamais un chemin fourni au système de fichiers."""
+    name = unicodedata.normalize("NFKC", value)
+    if (not 1 <= len(name) <= 64 or name != name.lower()
+            or name.startswith("-") or name.endswith("-") or "--" in name
+            or not all(c.isalnum() or c == "-" for c in name)
+            or PureWindowsPath(name).is_reserved()):
+        raise InvalidProject("invalid_skill_name")
+    return name
+
+
+def select_roles(roles: dict[str, PortableRole], selected: str | None) -> dict[str, PortableRole]:
+    if selected is None:
+        return roles
+    if selected not in roles:
+        raise InvalidProject("--role — unknown_role")
+    return {selected: roles[selected]}
 
 
 def _read(source: str) -> bytes:
@@ -115,8 +139,11 @@ def _settings(name: str, fields: dict) -> dict:
     return settings
 
 
-def _role(name: str, fields, rules: dict, names: set, paths: set) -> PortableRole:
-    if not isinstance(fields, dict) or fields.keys() - REQUIRED - {"mode", *TARGETS}:
+def _role(name: str, fields, rules: dict, names: set, paths: set, version: int) -> PortableRole:
+    allowed = REQUIRED | {"mode", *TARGETS}
+    if version == 3:
+        allowed.update(("required_skills", "optional_skills"))
+    if not isinstance(fields, dict) or fields.keys() - allowed:
         raise InvalidProject("invalid_fields")
     missing = REQUIRED - fields.keys()
     if missing:
@@ -138,6 +165,19 @@ def _role(name: str, fields, rules: dict, names: set, paths: set) -> PortableRol
         raise InvalidProject("permissions — permission_mismatch")
     if mode == "mentor" and "write" in permissions:
         raise InvalidProject("mode — mentor_write")
+    required, optional = (), ()
+    if version == 3:
+        required, optional = (
+            tuple(skill_name(item) for item in _items(fields, key)) if key in fields else ()
+            for key in ("required_skills", "optional_skills")
+        )
+        skills = required + optional
+        if len(skills) > MAX_SKILLS:
+            raise InvalidProject("skill_limit")
+        if len({s.casefold() for s in skills}) != len(skills):
+            raise InvalidProject("duplicate_reference")
+        if skills and ("workspace.read" not in tools or "read" not in permissions):
+            raise InvalidProject("skill_read_required")
     targets = validate_targets(_settings(name, fields), names, paths)
     if len(targets["copilot"].name) > 255:
         raise InvalidProject("copilot — invalid_name")
@@ -157,12 +197,13 @@ def _role(name: str, fields, rules: dict, names: set, paths: set) -> PortableRol
     ])
     if len(instructions.body) > MAX_BODY:
         raise InvalidProject("body_limit")
-    return PortableRole(name, mode, tools, permissions, instructions, targets)
+    return PortableRole(name, mode, tools, permissions, instructions, targets, version, required, optional)
 
 
 def parse_portable(text: str) -> dict[str, PortableRole]:
     data = parse_toml(text)
-    if type(data.get("schema_version")) is not int or data["schema_version"] != 2:
+    version = data.get("schema_version")
+    if type(version) is not int or version not in (2, 3):
         raise InvalidProject("invalid_version")
     if data.keys() - {"schema_version", "rules", "roles"}:
         raise InvalidProject("invalid_fields")
@@ -184,5 +225,5 @@ def parse_portable(text: str) -> dict[str, PortableRole]:
     names, paths = set(), set()
     for name in sorted(roles):
         with _at(f"roles.{name}"):
-            profiles[name] = _role(name, roles[name], rules, names, paths)
+            profiles[name] = _role(name, roles[name], rules, names, paths, version)
     return profiles

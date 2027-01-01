@@ -11,7 +11,7 @@ jobs:
     strategy:
       matrix:
         python: ["3.11", "3.12"]
-        extras: [base, web, mcp, web-mcp]
+        extras: [base, web, mcp, web-mcp, skills, web-mcp-skills]
     steps:
       - name: Préparer le dépôt
         uses: actions/checkout@v6
@@ -54,6 +54,10 @@ jobs:
           if [[ "$EXTRAS" == *mcp* ]]; then
             export ORKYNA_REQUIRE_MCP=1
             args+=(--mcp-wheels "$wheels")
+          fi
+          if [[ "$EXTRAS" == *skills* ]]; then
+            export ORKYNA_REQUIRE_SKILLS=1
+            args+=(--skills-wheels "$wheels")
           fi
           PYTHONPATH=src python3 -B -m unittest discover -s tests -v
           python3 -B tools/check_distribution.py "${args[@]}"

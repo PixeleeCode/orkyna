@@ -1,0 +1,32 @@
+schema_version = 3
+
+[rules]
+proof = "Distingue les faits observés, les hypothèses et les contrôles non réalisés."
+
+[roles.review]
+description = "Revoir une condition de seuil sans modifier le projet."
+mission = "Vérifie le calcul demandé dans le fichier désigné. Ne modifie rien."
+rules = ["proof"]
+tools = ["workspace.read", "workspace.search"]
+permissions = ["read"]
+mode = "mentor"
+required_skills = ["review-threshold"]
+optional_skills = ["check-rounding"]
+result = "Donne le constat, la preuve et la correction proposée."
+
+[roles.notes]
+description = "Rédiger une note à partir d’un changement fourni."
+mission = "Prépare le texte demandé sans publication."
+rules = ["proof"]
+tools = ["workspace.read"]
+permissions = ["read"]
+required_skills = ["write-release-note"]
+result = "Donne la note et ses limites."
+
+[roles.test]
+description = "Proposer des tests à partir du texte fourni."
+mission = "Travaille uniquement avec la demande."
+rules = []
+tools = []
+permissions = []
+result = "Propose trois cas et précise que les tests ne sont pas exécutés."

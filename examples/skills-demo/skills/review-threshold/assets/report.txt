@@ -1,0 +1,5 @@
+FICHE-13
+Fichier et ligne
+Règle attendue
+Écart observé
+Vérification restante

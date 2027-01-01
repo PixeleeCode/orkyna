@@ -1,5 +1,11 @@
 include MANIFEST.in tools/check_distribution.py
 include examples/portable/profiles.toml
+include examples/skills-demo/profiles.toml examples/skills-demo/shipping.py
+include examples/skills-demo/skills/review-threshold/SKILL.md
+include examples/skills-demo/skills/review-threshold/references/bounds.md
+include examples/skills-demo/skills/review-threshold/assets/report.txt
+include examples/skills-demo/skills/write-release-note/SKILL.md
+include docs/contracts/skills.md
 include docs/contracts/portable.md
 include docs/architecture/caa.md docs/provenance.md
 include docs/contracts/doctor.md docs/contracts/history.md docs/contracts/memory.md
