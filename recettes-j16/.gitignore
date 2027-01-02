@@ -1,9 +1,0 @@
-# Ateliers, archives et mandats locaux de recette
-/*
-!/.gitignore
-!/mandats/
-/mandats/*
-!/mandats/README.md
-!/mandats/T104.draft.json
-!/mandats/T105.draft.json
-!/mandats/plafonds.json

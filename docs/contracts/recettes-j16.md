@@ -9,14 +9,17 @@ partielle laisse le verdict `INCOMPLETE` et la synthèse à `null`.
 
 ## Ateliers VS Code
 
-Depuis les sources avec Orkyna disponible, préparer deux répertoires neufs.
-La seconde commande teste le raccordement des deux ateliers avec des clients
-fictifs, sans démarrer VS Code. Sur les ateliers existants, exécuter
-uniquement cette seconde commande.
+Depuis les sources avec Orkyna disponible, choisir un dossier temporaire
+privé hors du dépôt. La dernière commande teste les deux ateliers avec des
+clients fictifs, sans démarrer VS Code. Pour réutiliser des ateliers existants,
+définir `ATELIERS_J16` avec leur chemin absolu et lancer seulement cette
+dernière commande.
 
 ```sh
-python -B examples/workflow/prepare.py --workshops recettes-j16/ateliers
-node examples/workflow/transport.test.cjs recettes-j16/ateliers
+parent_j16="$(mktemp -d)" || exit 1
+ATELIERS_J16="$parent_j16/ateliers"
+python -B examples/workflow/prepare.py --workshops "$ATELIERS_J16"
+node examples/workflow/transport.test.cjs "$ATELIERS_J16"
 ```
 
 Le parent de la destination doit exister. Chaque dossier T104 ou T105
@@ -44,11 +47,12 @@ Une erreur arrête la recette, sans exécution Python hors confinement.
 
 Pour tester le code JavaScript seul dans une racine sans les données Python,
 utiliser un binaire Linux Node 24 vérifié dans WSL. Depuis la racine du dépôt
-avec `NODE_LINUX` défini comme chemin absolu du binaire, exécuter
+avec `NODE_LINUX` et `ATELIERS_J16` définis comme chemins absolus du
+binaire et des ateliers dans WSL, exécuter
 
 ```sh
 for cas in T104 T105; do
-  bash "recettes-j16/ateliers/$cas/isolate.sh" "$cas" --test-js "$NODE_LINUX"
+  bash "$ATELIERS_J16/$cas/isolate.sh" "$cas" --test-js "$NODE_LINUX"
 done
 ```
 
@@ -70,10 +74,11 @@ fournisseur. Elle ne modifie aucun paramètre de facturation.
 Depuis la racine des sources, avec Python 3.12 64 bits, Orkyna disponible,
 VS Code 1.151.1 et Ubuntu sous WSL 2, utiliser le
 [lanceur Windows](../../examples/workflow/windows.py) depuis une session
-Windows standard hors d’un autre AppContainer.
+Windows standard hors d’un autre AppContainer. Définir la variable PowerShell
+`$AteliersJ16` avec le chemin absolu Windows des ateliers préparés.
 
 ```powershell
-python -B examples/workflow/windows.py recettes-j16/ateliers --check
+python -B examples/workflow/windows.py "$AteliersJ16" --check
 ```
 
 Le contrôle régénère les empreintes des ateliers, vérifie les versions des
@@ -163,7 +168,8 @@ Le parent de la destination doit exister. Le dossier final doit être neuf.
 
 ```sh
 python -B examples/workflow/prepare.py --check
-python -B examples/workflow/prepare.py --out recettes-j16
+parent_archives="$(mktemp -d)" || exit 1
+python -B examples/workflow/prepare.py --out "$parent_archives/archives"
 ```
 
 `--check` calcule en mémoire les deux empreintes SHA-256 de référence.
