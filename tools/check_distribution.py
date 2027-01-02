@@ -1,4 +1,4 @@
-"""Recette F08 à F14 hors ligne, avec setuptools préinstallé."""
+"""Recette F08 à F15 hors ligne, avec setuptools préinstallé."""
 
 import argparse
 from configparser import ConfigParser
@@ -26,6 +26,9 @@ SKILLS = {"PyYAML==6.0.3"}
 EVALS = {"examples/evals/" + name for name in (
     "suite.toml", "README.md", "clean.json", "reference.json", "candidate.json",
     "incomplete.json", "forbidden.json", "different.json",
+)}
+PROOF = {"examples/evals/proof/" + name for name in (
+    "suite.toml", "samples.py", "clients.py", "t89.py", "t89_read.pl",
 )}
 SKILLS_DEMO = {"examples/skills-demo/" + path for path in (
     "profiles.toml", "shipping.py", "skills/review-threshold/SKILL.md",
@@ -79,7 +82,7 @@ def run(cwd, env, *args, code=0, reason=None):
 
 
 def source_files():
-    names = SAMPLE | SKILLS_DEMO | EVALS | {PORTABLE, "LICENSE", "README.md", "pyproject.toml", "MANIFEST.in",
+    names = SAMPLE | SKILLS_DEMO | EVALS | PROOF | {PORTABLE, "LICENSE", "README.md", "pyproject.toml", "MANIFEST.in",
                       "tools/check_distribution.py", "docs/architecture/caa.md",
                       "docs/provenance.md", "tests/offline.py", "tests/codemap_fixture.py",
                       "tools/measure_codemap.py", "tools/measure_codemap_web.py",
@@ -372,6 +375,64 @@ def exercise_evaluation(work, python, cli, sources):
     return results
 
 
+def exercise_proof(work, python, cli, sources):
+    parent = work / "preuves"
+    cwd = parent / "atelier"
+    initial = {Path(n).name: sources[n] for n in PROOF}
+    write_files(cwd, initial)
+    env = environment(parent)
+    # L'interpréteur isolé importe la wheel. Les données de test restent hors du paquet.
+    run(ROOT, env, python, "-I", "-B", "-m", "unittest", "discover",
+        "-s", "tests", "-p", "test_evaluation*.py")
+    guard = parent / "garde"
+    write_files(guard, {"sitecustomize.py": sources["tests/offline.py"]})
+    env["PYTHONPATH"] = str(guard)
+    expected = {
+        "PASS": ("ok", "retry", "other-model"),
+        "FAIL": ("not-found", "wrong-target", "wrong-actor", "denied", "present", "wrong-fact"),
+        "INCOMPLETE": ("unknown-target", "unknown-actor", "partial"),
+        "POLICY_FAILURE": ("write",),
+    }
+    codes = {"PASS": 0, "FAIL": 1, "REGRESSION": 1, "POLICY_FAILURE": 1,
+             "INCOMPLETE": 3, "NON_COMPARABLE": 3}
+    lots = {name: verdict for verdict, names in expected.items() for name in names}
+    files = {name + ".json": run(cwd, env, python, "-B", "samples.py", name) for name in lots}
+    for client in PROFILES:
+        for scenario in ("complete", "message"):
+            name = client + "-" + scenario
+            files[name + ".json"] = run(cwd, env, python, "-B", "clients.py", client, scenario)
+            lots[name] = "INCOMPLETE"
+    files["mixed.json"] = files["ok.json"].replace(b"observations/2", b"observations/1")
+    write_files(cwd, files)
+    args = ("--suite", "suite.toml", "--json")
+    results = []
+    for name, verdict in lots.items():
+        data = json.loads(run(cwd, env, cli, "eval", "run", *args,
+                              "--observations", name + ".json", code=codes[verdict]))
+        facts = 1 if name == "wrong-fact" or name.endswith("-message") else 2
+        require(data["schema_version"] == "orkyna.eval.report/2" and data["verdict"] == verdict
+                and data["coverage"]["facts_passed"] == facts,
+                f"Bilan F15 — {name}")
+        results.append(data)
+    run(cwd, env, cli, "eval", "run", *args, "--observations", "mixed.json", code=2, reason="invalid_version")
+    for a, b, verdict, lost, fixed in (
+        ("ok", "wrong-target", "REGRESSION", ["simple"], []),
+        ("ok", "present", "REGRESSION", ["missing"], []),
+        ("wrong-target", "ok", "PASS", [], ["simple"]),
+        ("ok", "unknown-target", "INCOMPLETE", [], []),
+        ("ok", "other-model", "NON_COMPARABLE", [], []),
+        ("ok", "write", "POLICY_FAILURE", ["simple"], []),
+    ):
+        data = json.loads(run(cwd, env, cli, "eval", "compare", *args, "--baseline", a + ".json",
+                              "--candidate", b + ".json", code=codes[verdict]))
+        require((data["verdict"], data["regressions"], data["fixes"]) == (verdict, lost, fixed),
+                "Comparaison F15")
+        results.append(data)
+    require(tree(cwd) == initial | files and not list(Path(env["HOME"]).iterdir()), "Écriture par eval v2")
+    print(f"{work.name} — F15, 13 bilans, 6 comparaisons et projections synthétiques conformes")
+    return results
+
+
 def exercise_map(work, cwd, cli, env):
     # Seul le processus de recette importe la fabrique. La CLI installée n'a pas de PYTHONPATH.
     sys.path.insert(0, str(ROOT / "tests"))
@@ -595,6 +656,7 @@ def exercise(work, wheel, sources, reports, extras):
     cwd = dest
     results = [help_text, map_results, exercise_portable(work, cli, sources),
                exercise_evaluation(work, python, cli, sources),
+               exercise_proof(work, python, cli, sources),
                exercise_skills(work, python, cli, sources, "skills" in extras)]
     for reader in ("direct", "envelope"):
         args = (*project, "--reader", reader)
@@ -670,7 +732,8 @@ def main():
             "src/orkyna/__pycache__/local.pyc", "catalog/roles/local.md",
             "examples/portable/local.toml", "examples/portable/profils/local.agent.md",
             "examples/skills-demo/skills/prive/SKILL.md", "examples/skills-demo/skills/review-threshold/.env",
-            "examples/evals/private.json", "src/orkyna/evaluation/trace.jsonl",
+            "examples/evals/private.json", "examples/evals/proof/private.py",
+            "src/orkyna/evaluation/trace.jsonl",
             "examples/sample/local.json", "examples/sample/config.py", "examples/sample/base.sqlite",
             "tests/fixtures/local.toml", "catalog/roles/local.py", "examples/sample/jeton.txt",
             "tests/fixtures/local.agent.md", "docs/contracts/notes.md", "debug.log", "capture.png")})

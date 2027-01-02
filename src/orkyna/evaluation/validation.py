@@ -29,6 +29,13 @@ def identifier(value):
     return value
 
 
+def alias(value):
+    """Un nom public court, sans chemin ni extension de fichier."""
+    require(type(value) is str and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", value),
+            "invalid_target")
+    return value
+
+
 def number(value, lower=0, upper=MAX_NUMBER):
     require(type(value) is int and lower <= value <= upper, "invalid_number")
     return value

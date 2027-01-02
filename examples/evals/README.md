@@ -1,5 +1,9 @@
 # Évaluer le seuil de livraison
 
+Pour vérifier l’acteur, la cible et l’issue d’une lecture, utiliser
+[la grille v2](proof/suite.toml) et les [commandes F15](../../README.md#le-bon-rôle-a-t-il-lu-le-bon-fichier).
+Les exemples historiques ci-dessous utilisent la v1.
+
 Ces six lots sont **synthétiques**. Le jeu `shipping-f13-lf` décrit la
 [revue F13](../skills-demo/shipping.py) sans exécuter ce fichier. La note
 annonce une correction confirmée dans un scénario indépendant. Le contrôle

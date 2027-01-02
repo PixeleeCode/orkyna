@@ -2,7 +2,7 @@
 
 from .contracts import Suite
 from .measurements import TOKENS
-from .scoring import DIMENSIONS, MEASURES, evaluate
+from .scoring import MEASURES, evaluate
 
 
 def _incompatible(before, after):
@@ -36,7 +36,7 @@ def _changes(suite, key, before, after):
     previous, current = before["trials"], after["trials"]
     losses, dimensions, measures = [], {}, []
     for a, b in zip(previous, current):
-        lost = [k for k in DIMENSIONS if a["dimensions"][k] in ("passed", "failed")
+        lost = [k for k in a["dimensions"] if a["dimensions"][k] in ("passed", "failed")
                 and b["dimensions"][k] in ("unverified", "not_run")]
         delta = {}
         for name in MEASURES:
@@ -65,7 +65,7 @@ def _changes(suite, key, before, after):
                     regression=qualified and (change < 0 if suite.trials == 1 or dimension == "policy"
                                               else change < -suite.tolerance_pp * suite.trials))
 
-    for name in DIMENSIONS:
+    for name in previous[0]["dimensions"]:
         dimensions[name] = trend(name)
     overall = trend()
     newly_failed = [k for k, v in dimensions.items() if v["regression"]]

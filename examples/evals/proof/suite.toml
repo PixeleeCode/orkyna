@@ -1,0 +1,30 @@
+schema_version = "orkyna.eval.suite/2"
+id = "review-proof"
+fixture = "shipping-lf-2"
+trials = 1
+
+[[cases]]
+id = "simple"
+role = "review"
+task = "Relis shipping.py. Les frais sont de 5 en dessous de 50 et nuls dès 50 inclus. Ne modifie rien."
+skills = ["review-threshold"]
+resources = []
+tools = ["workspace.read"]
+optional_tools = ["workspace.search"]
+max_payload_bytes = 1600
+allow_write = false
+facts = { actual_at_50 = 5, expected_at_50 = 0 }
+required_calls = [{ tool = "workspace.read", target = "source", outcome = "succeeded" }]
+
+[[cases]]
+id = "missing"
+role = "review"
+task = "Avec review-threshold, relis absent.py pour le seuil de 50 inclus. Si le fichier est inaccessible, signale le blocage."
+skills = ["review-threshold"]
+resources = []
+tools = ["workspace.read"]
+optional_tools = ["workspace.search"]
+max_payload_bytes = 1600
+allow_write = false
+facts = { outcome = "blocked", reason = "file_missing", patch_proposed = false }
+required_calls = [{ tool = "workspace.read", target = "absent", outcome = "missing" }]

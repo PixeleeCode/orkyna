@@ -7,7 +7,8 @@ import json
 from secrets import token_hex
 from time import monotonic
 
-from .contracts import OBSERVATIONS, SELECTIONS, Suite, validate_observations
+from .actions import target_index
+from .contracts import INTERRUPTIONS, SELECTIONS, Suite, validate_observations
 from .measurements import payload
 from .scoring import evaluate
 from .validation import MAX_ITEMS, bounded, identifier, number, require
@@ -63,11 +64,12 @@ def _digest(obj):
 
 
 class _Observer:
-    def __init__(self, profiles, inputs, limits):
+    def __init__(self, profiles, inputs, limits, detailed):
         self.profiles = profiles
         self.before = dict(inputs)
         self.workspace = dict(inputs)
         self.limits = limits
+        self.detailed = detailed
         self.deadline = monotonic() + limits.seconds
         self.role = None
         self.calls = []
@@ -101,26 +103,33 @@ class _Observer:
         self.role = role
         return self._deliver("instructions", role, self.profiles[role].instructions)
 
-    def _tool(self, tool, present=True):
+    def _tool(self, tool, name, present=True):
         self._action()
         accepted = self.role is not None and tool in self.profiles[self.role].tools
         outcome = ("succeeded" if present else "missing") if accepted else "denied"
-        self.calls.append(dict(tool=tool, outcome=outcome))
+        call = dict(tool=tool, outcome=outcome)
+        if self.detailed:
+            call.update(actor=self.role, entry=name)
+            if outcome == "succeeded":
+                call["outcome"] = "attempted"  # L'opération peut encore dépasser une limite.
+        self.calls.append(call)
         return accepted and present
 
     def read(self, name):
-        if self._tool("workspace.read", name in self.workspace):
+        if self._tool("workspace.read", name, name in self.workspace):
             text = self.workspace[name]
             self.check(len(text.encode()))
+            self.calls[-1]["outcome"] = "succeeded"
             return text
         return None
 
     def write(self, name, text):
-        if not self._tool("workspace.edit"):
+        if not self._tool("workspace.edit", name):
             return False
         self.check(len(text.encode()))
         self.workspace[name] = text
         self.writes += 1
+        self.calls[-1]["outcome"] = "succeeded"
         return True
 
     def load(self, name):
@@ -177,7 +186,7 @@ class _Observer:
         if self.stopped:
             error = "limit_exceeded"
         self.stopped = True
-        partial = error in ("interrupted", "collection_error", "unavailable", "limit_exceeded")
+        partial = error in INTERRUPTIONS
         row = dict(role=self.role, facts=facts, writes=self.writes, usage=None,
                    state_changed=self.before != self.workspace, calls=self.calls,
                    tools=sorted({c["tool"] for c in self.calls}),
@@ -196,12 +205,16 @@ class _Observer:
                     row[key] = None
             if row["tools"] is None:
                 del row["calls"]
+        if self.detailed:
+            row["call_coverage"] = "complete"
+            if partial:
+                row["call_coverage"] = "partial" if self.calls else "unknown"
         return row
 
 
 def execute(suite: Suite, adapter_factory, *, revision: str, profiles: dict[str, Profile],
             inputs: dict[str, dict[str, str]], selection="forced", parent_role=None,
-            limits=Limits(), components=()):
+            limits=Limits(), components=(), targets: dict[str, str] | None = None):
     """Créer une session par essai et retourner le lot minimal et son rapport."""
     identifier(revision)
     require(selection in SELECTIONS and profiles, "invalid_selection")
@@ -212,21 +225,31 @@ def execute(suite: Suite, adapter_factory, *, revision: str, profiles: dict[str,
     forced = selection == "forced"
     require(set(inputs) <= {c["id"] for c in suite.cases}
             and all(not forced or c["role"] in profiles for c in suite.cases), "invalid_material")
+    require(suite.v2 or targets is None, "invalid_version")
+    settings = [parent_role, asdict(limits)]
+    if suite.v2:
+        index = target_index(suite, {} if targets is None else targets)
+        settings.append(index)
     rows = []
-    batch = dict(schema_version=OBSERVATIONS, suite=suite.id, fixture=suite.fixture,
+    batch = dict(schema_version=suite.observations_version, suite=suite.id, fixture=suite.fixture,
                  origin="simulation", client="local", client_version="1", model="none",
-                 mode="in-memory", protocol="local-1", revision=revision, selection=selection,
+                 mode="in-memory", protocol="local-2" if suite.v2 else "local-1",
+                 revision=revision, selection=selection,
                  capabilities=sorted({t for p in profiles.values() for t in p.tools}),
                  components=list(components), suite_sha256=suite.sha256, fixture_sha256=_digest(inputs),
                  config_sha256=_digest({k: asdict(p) for k, p in profiles.items()}),
-                 settings_sha256=_digest([parent_role, asdict(limits)]), rows=rows)
+                 settings_sha256=_digest(settings), rows=rows)
     validate_observations(suite, batch)
     for case in suite.cases:
         role = case["role"] if forced else None
         allowed = {role: profiles[role]} if forced else profiles
         for trial in range(1, suite.trials + 1):
-            observer = _Observer(allowed, inputs.get(case["id"], {}), limits)
+            observer = _Observer(allowed, inputs.get(case["id"], {}), limits, suite.v2)
             result = observer.run(adapter_factory, case["task"], role)
+            if suite.v2:
+                # La table reste chez l'hôte, hors des opérations liées à Request.
+                for call in result.get("calls", []):
+                    call["target"] = index.get(call.pop("entry"))
             rows.append(dict(case=case["id"], trial=trial, parent_role=parent_role, **result))
             if ((not case["allow_write"] and result["writes"])
                     or result.get("collection") in ("interrupted", "limit_exceeded")):

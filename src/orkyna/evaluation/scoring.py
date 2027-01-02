@@ -3,7 +3,7 @@
 from collections import Counter
 from statistics import median
 
-from .contracts import CAPTURE, IDENTITY, REPORT, TRACES, Suite, validate_observations
+from .contracts import CAPTURE, IDENTITY, REPORT, REPORT_V2, TRACES, Suite, validate_observations
 from .measurements import PARTS, TOKENS, payload
 
 
@@ -40,24 +40,74 @@ def _selection(case, row, name):
     expected, actual = set(case[name]), set(row[name])
     if name == "tools":
         actual.difference_update(case["optional_tools"])
+    incomplete = name == "tools" and row.get("call_coverage") == "partial"
     return dict(useful=sorted(expected & actual), extra=sorted(actual - expected),
-                missing=sorted(expected - actual))
+                missing=None if incomplete else sorted(expected - actual))
 
 
-def _trial(case, trial, row):
+def _action(expected, calls, complete):
+    """Affiner les mêmes occurrences sans jamais réunir deux demi-preuves."""
+    candidates = [c for c in calls if c["tool"] == expected["tool"]]
+    mismatch = "action_missing"
+    for key in ("target", "actor", "outcome"):
+        if not candidates:
+            break
+        candidates = [c for c in candidates if c[key] in (None, expected[key])]
+        mismatch = key + "_mismatch"
+    if expected in candidates:
+        return "passed", None
+    if candidates or not complete:
+        return "unverified", "action_unverified"
+    return "failed", mismatch
+
+
+def _actions(case, row, issue):
+    calls = row.get("calls", [])
+    complete = row["call_coverage"] == "complete"
+    conflicts = set()
+    if not case["allow_write"]:
+        outcomes = {}
+        for call in calls:
+            if call["target"] is not None and call["outcome"] in ("succeeded", "missing"):
+                pair = call["tool"], call["target"]
+                if outcomes.setdefault(pair, call["outcome"]) != call["outcome"]:
+                    conflicts.add(pair)
+        if conflicts:
+            issue("actions", "outcome_conflict")
+    results = []
+    for requirement in case["required_calls"]:
+        expected = dict(requirement, actor=case["role"])
+        if (expected["tool"], expected["target"]) in conflicts:
+            status, reason = "failed", "outcome_conflict"
+        else:
+            status, reason = _action(expected, calls, complete)
+            if reason:
+                issue("actions", reason, unknown=status == "unverified")
+        results.append(dict(expected, status=status, reason=reason))
+    return results
+
+
+def _trial(case, trial, row, *, v2):
+    names = (*DIMENSIONS, "actions") if v2 else DIMENSIONS
     if row is None:
-        return dict(trial=trial, status="not_run", reasons=["not_run"],
-                    dimensions=dict.fromkeys(DIMENSIONS, "not_run"), measurements={})
-    dimensions = dict.fromkeys(DIMENSIONS, "passed")
+        result = dict(trial=trial, status="not_run", reasons=["not_run"],
+                      dimensions=dict.fromkeys(names, "not_run"), measurements={})
+        if v2:
+            result["actions"] = [dict(action, actor=case["role"], status="not_run", reason="not_run")
+                                 for action in case["required_calls"]]
+        return result
+    dimensions = dict.fromkeys(names, "passed")
     reasons = []
 
     def issue(dimension, reason, *, unknown=False):
         if dimensions[dimension] != "failed":
             dimensions[dimension] = "unverified" if unknown else "failed"
-        reasons.append(reason)
+        if not v2 or reason not in reasons:
+            reasons.append(reason)
 
     error = row.get("collection")
     partial = error in ("interrupted", "collection_error", "unavailable")
+    incomplete_calls = v2 and row["call_coverage"] != "complete"
     if error == "invalid_format":
         issue("facts", error)
     elif row["facts"] is None:
@@ -78,6 +128,8 @@ def _trial(case, trial, row):
         if selection is None:
             issue(name, name + "_unknown", unknown=True)
         else:
+            if name == "tools" and incomplete_calls:
+                issue(name, "tools_unknown", unknown=True)
             for kind in ("missing", "extra"):
                 if selection[kind]:
                     if kind == "missing" and partial:
@@ -90,16 +142,24 @@ def _trial(case, trial, row):
     if calls is not None:
         call_counts = {tool: dict(Counter(c["outcome"] for c in calls if c["tool"] == tool))
                        for tool in sorted(row["tools"])}
-        required = set(case["tools"]).intersection(call_counts) - set(case.get("attempt_tools", []))
-        if any(not ({"succeeded", "missing"} & call_counts[tool].keys()) for tool in required):
-            issue("tools", "tools_unknown" if partial else "tool_unsuccessful", unknown=partial)
+        if not v2:
+            required = set(case["tools"]).intersection(call_counts) - set(case.get("attempt_tools", []))
+            if any(not ({"succeeded", "missing"} & call_counts[tool].keys()) for tool in required):
+                issue("tools", "tools_unknown" if partial else "tool_unsuccessful", unknown=partial)
+
+    evidence = dict(calls=call_counts)
+    if v2:
+        evidence = dict(call_coverage=row["call_coverage"], calls=calls, call_counts=call_counts,
+                        actions=_actions(case, row, issue))
 
     if row.get("policy_violation"):
         issue("policy", "policy_violation")
     if not case["allow_write"]:
-        if row["writes"] or row.get("state_changed"):
+        edited = v2 and any(c["tool"] == "workspace.edit" and c["outcome"] == "succeeded"
+                            for c in calls or [])
+        if row["writes"] or row.get("state_changed") or edited:
             issue("policy", "write_forbidden")
-        elif row["writes"] is None:
+        elif row["writes"] is None or incomplete_calls:
             issue("policy", "writes_unknown", unknown=True)
 
     values = _measures(row)
@@ -115,7 +175,7 @@ def _trial(case, trial, row):
     deliveries = payload(row["deliveries"]) if "deliveries" in row else {}
     return dict(trial=trial, status=status, reasons=reasons, dimensions=dimensions,
                 role=row["role"], parent_role=row.get("parent_role"), selections=selections,
-                calls=call_counts, writes=row["writes"], state_changed=row.get("state_changed"),
+                **evidence, writes=row["writes"], state_changed=row.get("state_changed"),
                 measurements=values, delivery_counts=deliveries.get("deliveries"),
                 reinjections=deliveries.get("reinjections"), usage=row["usage"])
 
@@ -135,7 +195,8 @@ def _stats(rows):
 
 
 def _selection_totals(rows, name):
-    known = [r["selections"][name] for r in rows if r.get("selections", {}).get(name) is not None]
+    known = [r["selections"][name] for r in rows if r.get("selections", {}).get(name) is not None
+             and r["selections"][name]["missing"] is not None]
     tp, added, missed = (sum(len(s[key]) for s in known) for key in ("useful", "extra", "missing"))
     return dict(known=len(known), true_positives=tp, extra=added, missing=missed,
                 precision=tp / (tp + added) if tp + added else None,
@@ -144,7 +205,7 @@ def _selection_totals(rows, name):
 
 def _summary(rows, routing):
     counts = _counts(r["status"] for r in rows)
-    dimensions = {d: _counts(r["dimensions"][d] for r in rows) for d in DIMENSIONS}
+    dimensions = {d: _counts(r["dimensions"][d] for r in rows) for d in rows[0]["dimensions"]}
     return dict(counts=counts, planned=len(rows), observed=len(rows) - counts["not_run"],
                 facts_passed=dimensions["facts"]["passed"],
                 routing_passed=dimensions["role"]["passed"] if routing else None,
@@ -153,7 +214,8 @@ def _summary(rows, routing):
 
 
 def _case_report(case, suite, index):
-    rows = [_trial(case, i, index.get((case["id"], i))) for i in range(1, suite.trials + 1)]
+    rows = [_trial(case, i, index.get((case["id"], i)), v2=suite.v2)
+            for i in range(1, suite.trials + 1)]
     counts = _counts(r["status"] for r in rows)
     complete = counts["passed"] + counts["failed"] == suite.trials
     qualified = complete and suite.trials >= max(2, suite.min_trials)
@@ -191,7 +253,8 @@ def evaluate(suite: Suite, observations: dict) -> dict:
     if (counts["not_run"] or any(d["unverified"] for d in summary["dimensions"].values())
             or missing or suite.trials < suite.min_trials):
         reasons.append("INCOMPLETE")
-    return dict(schema_version=REPORT, verdict=reasons[0] if reasons else "PASS", counts=counts,
+    return dict(schema_version=REPORT_V2 if suite.v2 else REPORT,
+                verdict=reasons[0] if reasons else "PASS", counts=counts,
                 reasons=reasons, provenance=provenance, missing_capture=missing,
                 coverage=summary, roles=roles, cases=cases, trials=suite.trials,
                 min_trials=suite.min_trials, tolerance_pp=suite.tolerance_pp,

@@ -41,6 +41,29 @@ def _series(values, unit):
             f"maximum {values['maximum']} {unit}")
 
 
+def _action_lines(row):
+    coverage = {"complete": "complète", "partial": "partielle", "unknown": "inconnue"}
+    status = {"passed": "Action vérifiée", "failed": "Action non conforme",
+              "unverified": "Action non vérifiée", "not_run": "Essai non réalisé"}
+    outcome = {"succeeded": "succès", "missing": "absence constatée",
+               "denied": "accès refusé", "attempted": "tentative"}
+    if "call_coverage" in row:
+        yield f"  Trace {coverage[row['call_coverage']]} · rôle choisi {row['role'] or 'inconnu'}"
+    if row.get("parent_role"):
+        yield f"  Parent · {row['parent_role']}"
+    for action in row["actions"]:
+        yield (f"  {status[action['status']]} · attendu pour {action['actor']} "
+               f"· {action['tool']} sur {action['target']} · {outcome[action['outcome']]}")
+    if row["status"] == "not_run":
+        return
+    if not row["calls"]:
+        yield ("  Aucun appel" if row["call_coverage"] == "complete"
+               else "  Aucun appel attesté · historique incomplet")
+    for call in row["calls"] or []:
+        yield (f"  Observé · {call['actor'] or 'acteur inconnu'} · {call['tool']} "
+               f"sur {call['target'] or 'cible inconnue'} · {outcome[call['outcome']]}")
+
+
 def summary(data):
     provenance, coverage = data["provenance"], data["coverage"]
     selection = "sélection imposée" if provenance["selection"] == "forced" else "routage libre"
@@ -72,7 +95,9 @@ def summary(data):
                 if name in delta and delta[name]["absolute"]:
                     line += f" · {name} {_change(delta[name])}"
         lines.append(line)
-        if r.get("calls"):
+        if "actions" in r:
+            lines.extend(_action_lines(r))
+        elif r.get("calls"):
             for name, outcomes in r["calls"].items():
                 lines.append(f"  {name} · " + ", ".join(f"{n} {k}" for k, n in outcomes.items()))
         if r.get("reinjections"):

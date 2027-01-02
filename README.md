@@ -95,6 +95,49 @@ Le rendu ne copie aucune procédure et ne configure aucun client. Le
 
 ## Vérifier une modification d’agent
 
+### Le bon rôle a-t-il lu le bon fichier ?
+
+Depuis la racine des sources ou du sdist, avec la wheel installée, rejouer
+la [grille v2](examples/evals/proof/suite.toml) sans client ni extension.
+Les exemples restent en dehors de la wheel.
+
+```sh
+work="$(mktemp -d)"
+proof=examples/evals/proof
+python3 -B "$proof/samples.py" ok > "$work/ok.json"
+python3 -B "$proof/samples.py" wrong-target > "$work/leurre.json"
+orkyna eval run --suite "$proof/suite.toml" --observations "$work/ok.json"
+# Code 1 attendu
+orkyna eval compare --suite "$proof/suite.toml" --baseline "$work/ok.json" --candidate "$work/leurre.json"
+```
+
+Le rôle `review` donne les deux bonnes réponses. Sur `simple`, il a lu
+`decoy` au lieu de `source`. La comparaison affiche **REGRESSION · 2/2 → 1/2**,
+`target_mismatch`, `facts 2/2` et `actions 1/2`. Pour `missing`, le même rôle
+doit avoir constaté l’absence de la cible `absent`. Un refus d’accès ne suffit pas.
+
+Essayer ensuite **un client à la fois** avec les projections fictives du
+[parcours de revue](docs/contracts/evaluation.md#qualifier-le-rôle-review).
+Garder la même valeur de `client` pour les deux lots.
+
+```sh
+client=codex  # ou copilot pour GitHub Copilot dans VS Code
+for cas in complete unattributed; do
+  python3 -B "$proof/clients.py" "$client" "$cas" > "$work/$client-$cas.json"
+done
+# Code 3 attendu pour les deux commandes
+orkyna eval run --suite "$proof/suite.toml" --observations "$work/$client-complete.json"
+orkyna eval compare --suite "$proof/suite.toml" --baseline "$work/$client-complete.json" --candidate "$work/$client-unattributed.json"
+```
+
+La trace complète établit les lectures. Le volume de contexte livré reste
+inconnu. La seconde trace perd en plus l'acteur et la cible de `simple`.
+Le scénario `message` n’apporte aucune trace. Ces lots `synthetic` ne
+qualifient aucune session. Le [contrat v2](docs/contracts/evaluation.md#preuve-par-action-en-v2)
+montre comment injecter des cibles et projeter les événements de son propre rôle.
+
+### Rejouer la grille historique v1
+
 Depuis les sources ou le sdist, rejouer les observations synthétiques de
 [la recette F14](examples/evals/README.md) avec la CLI installée.
 
@@ -104,7 +147,12 @@ orkyna eval run --suite "$kit/suite.toml" --observations "$kit/clean.json"
 orkyna eval compare --suite "$kit/suite.toml" --baseline "$kit/reference.json" --candidate "$kit/candidate.json"
 ```
 
-Le premier bilan donne 7/7. La comparaison sort en code 1 malgré le même
+Le premier bilan donne 7/7. En v1, `missing` et `succeeded` satisfont tous
+deux le contrôle générique d’une lecture. Le 7/7 reste possible si la lecture
+de `simple` a échoué par absence. Ni la cible ni l’acteur de chaque appel
+ne sont établis. Une qualification stricte exige une nouvelle capture v2.
+
+La comparaison sort en code 1 malgré le même
 score de 6/7 des deux côtés. La correction de `note` accompagne une régression
 de `simple` qui coûte 255 octets de plus et produit une réponse fausse.
 Le [contrat d’évaluation](docs/contracts/evaluation.md) explique la sonde
@@ -585,8 +633,8 @@ Chacune construit une carte de la boutique fictive, la consulte dans
 d’autres processus, vérifie le refus Mentor et l’actualise. Elle retire
 ensuite la carte avant de rejouer le parcours F08. Elle vérifie aussi le
 rendu v2 du même TOML renommé dans deux dossiers indépendants. Le
-`sdist` fournit les exemples portables v2 et v3 et les jeux d’évaluation F14.
-Les deux installations rejouent les bilans et comparaisons F14 hors des sources.
+`sdist` fournit les exemples portables v2 et v3 et les jeux d’évaluation F14 et F15.
+Les deux installations rejouent les bilans et comparaisons v1 et v2 hors des sources.
 La wheel et `sample` conservent
 uniquement les ressources du projet de triage.
 Cette étape reste extérieure à `unittest` et aux processus CLI.
@@ -667,7 +715,7 @@ Avec `PYTHONPATH=src` seul, utiliser directement le projet de la racine.
 | Distribution | `orkyna 0.0.0` de développement, Python ≥ 3.11, bibliothèque standard à l’exécution | F09 essayé localement sous Windows sur les sources avec 3.11.9 et 3.12.14. Archive et deux installations avec 3.12.14 et setuptools 84.2.1. |
 | CI Linux | Matrice 3.11 et 3.12 | Socle, `web`, `mcp`, `web,mcp`, `skills` et les trois extensions ensemble. |
 | [Compétences v3](docs/contracts/skills.md) | Découverte, activation et ressource explicite | Lecture locale avec PyYAML 6.0.3. Vérifier la découverte et les droits dans chaque session native. |
-| [Évaluation F14](docs/contracts/evaluation.md) | CLI `eval run/compare/probe`, API Python, schémas v1 | Notation hors ligne. Codes 0 succès, 1 échec, 2 entrée invalide, 3 incomplet ou non comparable. Essais connectés distincts. |
+| [Évaluation F14 et F15](docs/contracts/evaluation.md) | CLI `eval run/compare/probe`, API Python, schémas v1 et v2 | Notation hors ligne. Codes 0 succès, 1 échec, 2 entrée invalide, 3 incomplet ou non comparable. Essais connectés distincts. |
 | CLI | `orkyna` et `python3 -m orkyna`, `sample`, `doctor`, `inspect-issue`, `triage`, `render` | Installations locales, code 0 en cas de succès, 2 pour un refus, 1 pour une dérive de `render --check`. |
 | [Projet](docs/contracts/v1.md) et [lecture](docs/contracts/reading.md) | TOML J0 sans version ou v1, direct historique ou avec ID, enveloppe historique ou v2 | Tests sur fichiers synthétiques. Le catalogue local de `sample` associe `T1` à `Bug`. |
 | [Profils v1](docs/contracts/profiles.md) et [v2](docs/contracts/portable.md) | Triage v1 ou rôles autonomes v2, Codex TOML et Copilot `.agent.md` | Témoins F02 et lots vérifiés. Codex a découvert les trois rôles v2 et délégué à chacun. Seule la conception des tests a abouti. [Essais Copilot et confinement à vérifier](docs/contracts/portable.md#relevé-du-1er-janvier-2027). |

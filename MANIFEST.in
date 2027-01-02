@@ -3,6 +3,8 @@ include examples/portable/profiles.toml
 include examples/evals/README.md examples/evals/suite.toml examples/evals/clean.json
 include examples/evals/reference.json examples/evals/candidate.json examples/evals/incomplete.json
 include examples/evals/forbidden.json examples/evals/different.json
+include examples/evals/proof/suite.toml examples/evals/proof/samples.py examples/evals/proof/clients.py
+include examples/evals/proof/t89.py examples/evals/proof/t89_read.pl
 include docs/contracts/evaluation.md
 include examples/skills-demo/profiles.toml examples/skills-demo/shipping.py
 include examples/skills-demo/skills/review-threshold/SKILL.md

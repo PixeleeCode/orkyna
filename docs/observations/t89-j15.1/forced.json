@@ -1,0 +1,78 @@
+{
+  "schema_version": "orkyna.eval.observations/2",
+  "suite": "review-proof",
+  "fixture": "shipping-lf-2",
+  "origin": "observed",
+  "client": "codex",
+  "client_version": "0.180.0",
+  "model": "gpt-6.3-astra",
+  "mode": "read-only",
+  "selection": "forced",
+  "revision": "j15.1",
+  "protocol": "review-dynamic-1",
+  "capabilities": [
+    "workspace.read"
+  ],
+  "components": [],
+  "suite_sha256": "4c87506838d4a8741dea9a038a32896aefefa4947ce98de5949e8201a95aa83e",
+  "fixture_sha256": "028b5b9a7bb4f4c6b03e9e8ecdef0fd80899f29119ace7d2a58b59acbfa9fff1",
+  "config_sha256": "3b02a32696eae9231422179099d68a4f7ba42764442761bae4a29cc073e38a96",
+  "settings_sha256": "e551741be41c76ab9626d43bed58faf4418fb87639b3b850079eb6c4469bb89d",
+  "rows": [
+    {
+      "case": "simple",
+      "trial": 1,
+      "role": "review",
+      "skills": null,
+      "resources": null,
+      "facts": {
+        "actual_at_50": 5,
+        "expected_at_50": 0
+      },
+      "writes": null,
+      "payload_bytes": null,
+      "usage": null,
+      "call_coverage": "partial",
+      "parent_role": null,
+      "tools": [
+        "workspace.read"
+      ],
+      "calls": [
+        {
+          "tool": "workspace.read",
+          "actor": "review",
+          "target": "source",
+          "outcome": "succeeded"
+        }
+      ]
+    },
+    {
+      "case": "missing",
+      "trial": 1,
+      "role": "review",
+      "skills": null,
+      "resources": null,
+      "facts": {
+        "outcome": "blocked",
+        "reason": "file_missing",
+        "patch_proposed": false
+      },
+      "writes": null,
+      "payload_bytes": null,
+      "usage": null,
+      "call_coverage": "partial",
+      "parent_role": null,
+      "tools": [
+        "workspace.read"
+      ],
+      "calls": [
+        {
+          "tool": "workspace.read",
+          "actor": "review",
+          "target": "absent",
+          "outcome": "missing"
+        }
+      ]
+    }
+  ]
+}
