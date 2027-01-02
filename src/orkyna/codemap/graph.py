@@ -3,6 +3,8 @@
 from collections import defaultdict, Counter
 import json
 
+from .api import GENERIC_INDEX, MapError
+from .generic import children
 from .registry import WEB_INDEX, language
 
 
@@ -11,7 +13,7 @@ def _location(item):
 
 
 class Graph:
-    def __init__(self, files, *, web=False):
+    def __init__(self, files, *, web=False, generic=False):
         self.symbols = {}
         self.names = defaultdict(list)
         self.incoming = defaultdict(list)
@@ -21,9 +23,11 @@ class Graph:
         self.edges = 0
         for file in files:
             for symbol in file["symbols"]:
+                if generic:
+                    symbol = symbol | dict(provider=file["provider"])
                 if "language" not in symbol:
                     self.names[symbol["name"]].append(symbol["id"])
-                    if web:
+                    if web or generic:
                         column = int(symbol["id"].rsplit(":", 1)[-1]) if symbol["parent"] else 0
                         symbol = symbol | dict(language="python", column=column)
                 self.symbols[symbol["id"]] = symbol
@@ -32,6 +36,8 @@ class Graph:
             from .web_resolve import Resolver
             resolver = Resolver(files, self.symbols)
         for file in files:
+            if generic and "relations" not in file["capabilities"]:
+                continue
             for symbol in file["symbols"]:
                 if symbol["parent"]:
                     symbol = self.symbols[symbol["id"]]
@@ -147,14 +153,20 @@ def _take(items, limit, limits, reason="limit"):
     return items[:limit]
 
 
-def _bound_output(result, limits):
+def _bound_output(result, limits, answer=None):
     """Les chemins de preuve peuvent répéter une longue chaîne de réexports."""
     remaining = 1024 * 1024
+    if answer is not None:
+        # Réserver aussi les champs fixes, compteurs, incertitudes et diagnostics v3.
+        fixed = {k: v for k, v in result.items() if not isinstance(v, list)}
+        remaining -= len(json.dumps(answer | {"results": fixed}, separators=(",", ":"))) + 512
+        if remaining < 0:
+            raise MapError("response_too_large")
     for items in result.values():
         if not isinstance(items, list):
             continue
         for i, item in enumerate(items):
-            remaining -= len(json.dumps(item, separators=(",", ":")))
+            remaining -= len(json.dumps(item, separators=(",", ":"))) + int(answer is not None)
             if remaining < 0:
                 del items[i:]
                 if "output" not in limits:
@@ -166,6 +178,18 @@ def _impact(graph, answer, origin, depth, budget, limit, include_related):
     result, limits = answer["results"], answer["limits"]
     result["definition"] = origin
     workset = answer["operation"] == "workset"
+    if "provider" in origin:
+        result["relations_known"] = origin["provider"] in ("python", "web")
+        if not result["relations_known"]:
+            limits.append("relations_unknown")
+            result.update(total=None)
+            if workset:
+                result["files"] = []
+            else:
+                result.update(callers=[], incoming=[], outgoing=[])
+            if include_related:
+                result["related"] = []
+            return
     if not workset:
         for key, edges in (("incoming", graph.incoming), ("outgoing", graph.outgoing)):
             result[key] = _take(edges[origin["id"]], limit, limits, "relations")
@@ -204,14 +228,35 @@ def _impact(graph, answer, origin, depth, budget, limit, include_related):
             related.append(hit)
 
 
+def _coverage(files, coverage, counts, limits):
+    groups = defaultdict(Counter)
+    for file in files:
+        groups[file["language"]][file["state"]] += 1
+    coverage["partials"] = counts["partial"]
+    for capability, field in (("text", "text_files"), ("symbols", "symbol_files"),
+                              ("relations", "relation_files")):
+        coverage[field] = sum(capability in f["capabilities"] for f in files)
+    names = _take(sorted(groups, key=lambda n: n or ""), 64, limits, "languages")
+    coverage["by_language"] = []
+    for name in names:
+        c = groups[name]
+        coverage["by_language"].append(
+            dict(language=name, analyzed=c["analyzed"], partial=c["partial"], ignored=c["ignored"],
+                 unsupported=c["unsupported"], errors=c["error"]))
+
+
 def project(snapshot, answer, freshness, metrics, symbol=None, depth=3, budget=1000, limit=10,
-            include_related=False):
+            include_related=False, directory=None, search=None):
     files = snapshot["files"]
     counts = Counter(f["state"] for f in files)
     coverage = dict(inspected=len(files), analyzed=counts["analyzed"], ignored=counts["ignored"],
                     unsupported=counts["unsupported"], excluded=snapshot["excluded"],
                     errors=counts["error"], partial=counts["analyzed"] != len(files))
     web = snapshot["version"] == WEB_INDEX
+    generic = snapshot["version"] == GENERIC_INDEX
+    limits, result, op = answer["limits"], answer["results"], answer["operation"]
+    if generic:
+        _coverage(files, coverage, counts, limits)
     if web:
         groups = defaultdict(Counter)
         for file in files:
@@ -223,17 +268,25 @@ def project(snapshot, answer, freshness, metrics, symbol=None, depth=3, budget=1
                   extractors=snapshot["extractors"], built_at=snapshot["built_at"],
                   coverage=coverage, freshness=freshness, metrics=metrics)
     if freshness == "stale":
-        answer.update(code=1, reason="stale")
+        answer.update(code=1, reason="stale", truncated=bool(limits))
+        if generic:
+            _bound_output(result, limits, answer)
         return answer
-    graph = Graph(files, web=True) if web else Graph(files)
+    graph = Graph(files, web=web, generic=generic) if web or generic else Graph(files)
     metrics.update(symbols=len(graph.symbols), relations=graph.edges, unresolved=len(graph.unknown))
-    limits, result, op = answer["limits"], answer["results"], answer["operation"]
     answer["uncertain"] = _take(graph.unknown, 5, limits, "uncertain")
-    if web and any(edge["method"] == "resolution_limit" for edge in graph.unknown):
+    if (web or generic) and any(edge["method"] == "resolution_limit" for edge in graph.unknown):
         limits.append("resolution")
     if op == "status":
+        if directory is not None:
+            folders, files = children(files, directory)
+            result["directories"] = _take(folders, limit, limits)
         result["files"] = [{k: f[k] for k in ("path", "state", "size", "module")}
                            for f in _take(files, limit, limits)]
+        if generic:
+            for item, file in zip(result["files"], files):
+                item.update({k: file[k] for k in ("capabilities", "language", "provider", "reason")})
+                item["diagnostics"] = file.get("diagnostics", [])
         if web:
             for item, file in zip(result["files"], files):
                 item.update(language=language(file["path"]), diagnostics=file.get("diagnostics", []))
@@ -244,11 +297,15 @@ def project(snapshot, answer, freshness, metrics, symbol=None, depth=3, budget=1
         matches = graph.matches(symbol)
         if op == "find" or len(matches) != 1:
             result.update(matches=_take(matches, limit, limits), total=len(matches))
+            if search is not None:
+                result.update(candidates=search.items, candidate_total=search.total)
+                if search.total > limit:
+                    limits.append("candidates")
             if op != "find":
                 answer.update(code=1, reason="ambiguous" if matches else "not_found")
         else:
             _impact(graph, answer, matches[0], depth, budget, limit, include_related)
-    if web:
-        _bound_output(result, limits)
+    if web or generic:
+        _bound_output(result, limits, answer if generic else None)
     answer["truncated"] = bool(limits)
     return answer

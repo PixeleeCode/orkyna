@@ -5,8 +5,9 @@ from hashlib import sha256
 import json
 import re
 
-from .api import INDEX, MapError
+from .api import GENERIC_INDEX, INDEX, MapError
 from .files import MAX_BYTES, MAX_DEPTH, MAX_ENTRIES, MAX_FILE, MAX_INDEX, exclusion, safe_name
+from .generic import validate_file, validate_manifest
 from .registry import WEB_INDEX, WEB_VERSIONS, LANGUAGES, key as extractor_key
 from .web_facts import validate as validate_web
 
@@ -83,11 +84,16 @@ def _validate(data, identity):
            and all(_number(v, 1) for v in counts.values())
            and _number(data["excluded"]) and data["excluded"] == sum(counts.values()))
     _check(isinstance(data["files"], list) and len(data["files"]) + data["excluded"] <= MAX_ENTRIES)
+    generic = data["version"] == GENERIC_INDEX
+    has_web = data["version"] == WEB_INDEX or generic and data["extractors"]["web"] is not None
     previous, volume = "", 0
+    paths = set()
     for file in data["files"]:
         path = file["path"]
-        web = data["version"] == WEB_INDEX and extractor_key(path) in LANGUAGES
+        web = has_web and extractor_key(path) in LANGUAGES
         fields = {"path", "size", "digest", "module", "state", "symbols", "sites"}
+        if generic:
+            fields.update(("capabilities", "provider", "language", "reason", "lines"))
         extracted = file["state"] in ("analyzed", "partial", "error")
         if web and extracted:
             fields.update(("diagnostics", "config"))
@@ -97,12 +103,18 @@ def _validate(data, identity):
                and all(safe_name(p) and not exclusion(p, identity["exclude"]) for p in parts))
         previous = path
         _check(_number(file["size"]) and (extracted or file["state"] in ("ignored", "unsupported")))
-        _check(web or file["state"] != "partial")
+        _check(web or generic or file["state"] != "partial")
         if file["size"] > MAX_FILE:
             _check(file["digest"] is None and file["state"] == "ignored")
         else:
             volume += file["size"]
             _check(volume <= MAX_BYTES and re.fullmatch("[0-9a-f]{64}", file["digest"]))
+        if generic:
+            _check(not any("/".join(parts[:i]) in paths for i in range(1, len(parts))))
+            paths.add(path)
+            validate_file(file, data["extractors"], _check)
+            if file["state"] == "partial" and not web:
+                continue
         if web and extracted:
             validate_web(file, _check, identity["exclude"])
             continue
@@ -111,7 +123,7 @@ def _validate(data, identity):
         else:
             _check(file["module"] is None)
         _validate_facts(file)
-        if data["version"] == WEB_INDEX:
+        if data["version"] in (WEB_INDEX, GENERIC_INDEX):
             for symbol in file["symbols"][1:]:
                 column = symbol["id"].rsplit(":", 1)[-1]
                 _check(column.isascii() and len(column) <= 6 and int(column) <= file["size"])
@@ -135,11 +147,15 @@ def decode(raw, identity, versions, version=INDEX):
         raise MapError("index_limit", 2)
     try:
         data = json.loads(raw)
-        if (data["version"] != version or data["extractors"] != versions
+        check_versions = version != GENERIC_INDEX or versions is not None
+        if (data["version"] != version
+                or check_versions and data["extractors"] != versions
                 or version == WEB_INDEX and versions != WEB_VERSIONS):
             raise MapError("rebuild_required")
         data.pop("checksum")
         _check(encode(data) == raw)
+        if version == GENERIC_INDEX:
+            validate_manifest(data["extractors"])
         _validate(data, identity)
         return data
     except (AttributeError, TypeError, KeyError, ValueError, RecursionError, OverflowError):

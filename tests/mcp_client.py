@@ -78,7 +78,9 @@ class Client:
         tool = self.request("tools/call", name="orkyna_map_" + operation, arguments=args)
         result = tool["structuredContent"]
         assert tool["isError"] is failed and (result["code"] != 0) is failed, result
-        assert result["operation"] == operation and result["projection_version"] == "orkyna.mcp.map/1"
+        generic = result["schema_version"] == "orkyna.map.response/3"
+        projection = "orkyna.mcp.map/2" if generic else "orkyna.mcp.map/1"
+        assert result["operation"] == operation and result["projection_version"] == projection
         block, = tool["content"]
         assert block["type"] == "text" and json.loads(block["text"]) == result
         return result
@@ -120,13 +122,13 @@ def python_recipe(client):
     return impact, chosen
 
 
-def web_recipe(client, root, update):
+def web_recipe(client, root, update, *, schema="orkyna.map.response/2"):
     from codemap_web_fixture import CONTROLLER, PRICE, switch
 
     client.discover()
     args = dict(symbol=PRICE, depth=8, include_related=True, verify=True)
     fresh = client.call("impact", **args)
-    assert fresh["freshness"] == "fresh" and fresh["schema_version"] == "orkyna.map.response/2"
+    assert fresh["freshness"] == "fresh" and fresh["schema_version"] == schema
     result = fresh["results"]
     assert [item["symbol"]["name"] for item in result["callers"]] == [CONTROLLER]
     component = result["related"][-1]

@@ -19,28 +19,35 @@ _OPTIONS = {
     "budget": dict(type="integer", minimum=1, maximum=50000, default=1000),
     "include_related": dict(type="boolean", default=False,
                             description="Inclure les relations supplémentaires des cartes web."),
+    "directory": dict(type="string", minLength=1, maxLength=4096,
+                      description="Dossier logique de la carte, ou . pour sa racine."),
+    "candidates": dict(type="boolean", default=False,
+                       description="Mentions textuelles sans preuve d'appel, avec verify=true."),
 }
 
 
-def _properties(op):
+def _properties(op, generic=False):
     keys = ["verify", "limit"]
     if op != "status":
         keys.append("symbol")
     if op in ("impact", "workset"):
         keys.extend(("depth", "budget", "include_related"))
+    if generic and op in ("status", "find"):
+        keys.append("directory" if op == "status" else "candidates")
     return {key: _OPTIONS[key].copy() for key in keys}
 
 
-def catalog():
+def catalog(generic=False):
     return [dict(name=name, description=_DESCRIPTIONS[op], annotations={"readOnlyHint": True},
-                 inputSchema=dict(type="object", properties=_properties(op),
+                 inputSchema=dict(type="object", properties=_properties(op, generic),
                                   required=[] if op == "status" else ["symbol"],
                                   additionalProperties=False))
             for name, op in OPERATIONS.items()]
 
 
-def _valid(op, args, web):
-    if op not in _DESCRIPTIONS or not isinstance(args, dict) or args.keys() - _properties(op).keys():
+def _valid(op, args, web, generic):
+    if (op not in _DESCRIPTIONS or not isinstance(args, dict)
+            or args.keys() - _properties(op, generic).keys()):
         return False
     if op != "status" and "symbol" not in args:
         return False
@@ -54,30 +61,39 @@ def _valid(op, args, web):
                 return False
         elif not isinstance(value, str) or not value.strip() or len(value) > spec["maxLength"]:
             return False
-    return web or not args.get("include_related")
+    return ((web or generic or not args.get("include_related"))
+            and (not args.get("candidates") or args.get("verify") is True))
 
 
 class MapTools:
     def __init__(self, reader: CodeMapReader):
         self.reader = reader
         self.web = reader.web
+        self.generic = reader.generic
 
-    def authorize(self, verify):
+    def authorize(self, verify, candidates=False):
         if self.reader.access.mode != "mentor":
             raise MapError("mode_denied", 2)
-        self.reader.authorize(verify)
+        if candidates:
+            self.reader.authorize(verify, True)
+        else:
+            self.reader.authorize(verify)
+
+    def failure(self, operation, reason, code=2):
+        return failure(operation, reason, self.web, code, generic=self.generic)
 
     def call(self, operation, arguments):
-        if not _valid(operation, arguments, self.web):
-            return failure(operation, "invalid_request", self.web)
+        if not _valid(operation, arguments, self.web, self.generic):
+            return self.failure(operation, "invalid_request")
         verify = arguments.get("verify", False)
+        candidates = arguments.get("candidates", False)
         try:
-            self.authorize(verify)
+            self.authorize(verify, candidates)
             result = project(self.reader.query(operation, **arguments))
-            self.authorize(verify)
+            self.authorize(verify, candidates)
             return result
         except MapError as error:
-            return failure(operation, error.reason, self.web, error.code)
+            return self.failure(operation, error.reason, error.code)
         except Exception:
             # Même une exception du port contenant un chemin ne doit pas sortir.
-            return failure(operation, "reader_error", self.web, 1)
+            return self.failure(operation, "reader_error", 1)

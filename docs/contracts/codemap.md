@@ -1,4 +1,4 @@
-# Orkyna Map · F09 et F10
+# Orkyna Map · F09, F10 et F17
 
 Une carte locale aide à choisir les sources à lire avant de modifier un
 symbole. Chaque consultation utilise un instantané existant. L’absence de
@@ -6,6 +6,7 @@ résultat laisse ouverte la possibilité d’un impact, en particulier si la
 couverture est partielle. Aucune commande ne lance le projet, Git ou un test.
 Les sections F09 décrivent la configuration Python par défaut. La
 [configuration web](#parcours-web-f10) ajoute ses propres formats et relations.
+La [carte générique](#carte-générique-f17) accepte tout suffixe.
 
 ## Essayer la carte
 
@@ -427,7 +428,263 @@ Les relations attendues correspondent aux cinq sites du tableau. La durée
 inclut le chargement des bibliothèques au premier appel. Ces mesures
 locales ne mesurent ni gain de temps humain ni économie de jetons.
 
+## Carte générique F17
+
+`--extractors generic` sélectionne `orkyna.map.index/3` et
+`orkyna.map.response/3` sur les six opérations. L’index doit avoir sa
+propre destination. [Reproduire l’atelier](../../README.md#explorer-un-format-inconnu)
+avec le socle seul. Un agent peut alors répondre ainsi.
+
+> Dans l’atelier vérifié, je trouve huit mentions de `QuoteRate` dans sept
+> fichiers. La carte ne donne aucune définition. Je propose de lire sous
+> mandat `rules/seuil.qzx:1` (colonne 7), `api/rates.go:2` et
+> `engine/lib.rs:1`. La note contient deux mentions. Ces positions ne
+> permettent ni de relier les appels ni de conclure sur l’impact.
+
+### Explorer les capacités
+
+`status` conserve la liste plate. `--directory .` ou `--directory rules`
+renvoie les sous-dossiers immédiats (`directories`, objets avec `path`)
+et fichiers directs (`files`), triés séparément. Le lecteur déduit les
+parents des chemins indexés. Les dossiers vides et exclus restent inconnus.
+Le paramètre ne déclenche aucune ouverture de dossier. Il accepte `.` ou
+un chemin relatif normalisé avec `/`, 32 niveaux et 4 096 caractères au
+maximum. Un nom valide absent donne `not_found`. Un chemin absolu,
+ambigu, exclu ou contenant `..` donne `invalid_request` avant lecture.
+
+`capabilities` suit cet ordre pour chaque chemin autorisé.
+
+| Capacité | Ce qui a pu être traité | Limite |
+| --- | --- | --- |
+| `inventory` | Chemin et taille connus | `size_limit` au-delà de 512 Kio, `binary` pour un octet nul, `encoding` si l’UTF-8 strict échoue |
+| `text` | Recherche autorisable dans un texte UTF-8 | `no_provider` ou `no_symbols` sans déclaration exploitable, langage inconnu (`null`) |
+| `symbols` | Extraction spécialisée ou déclaration rapportée | `relations_unknown` pour un fournisseur de déclarations seul |
+| `relations` | Résolution statique Python ou web applicable | Les appels dynamiques restent incertains et HTTP reste une hypothèse |
+
+`provider` et `language` indiquent la provenance et la langue établie.
+Un chemin ou un suffixe seul ne prouve aucune couche métier. Un fichier
+à plusieurs langues rapportées conserve les langues sur ses déclarations
+et `null` au niveau du fichier. Les extracteurs spécialisés sont prioritaires,
+y compris en cas d’erreur. Le texte reste disponible après `analysis_error`.
+Les faits partiels web portent `analysis_partial` et les diagnostics F10.
+
+Le dénominateur est `coverage.inspected`, hors `excluded`. Il additionne
+`analyzed`, `partials`, `errors`, `unsupported` et `ignored`.
+`partial` est vrai dès qu’un fichier n’est pas entièrement analysé.
+`text_files`, `symbol_files` et `relation_files` comptent les capacités
+qui se recouvrent, y compris si aucun appel n’a été trouvé. `by_language`
+est une liste de compteurs à champs fixes, limitée à 64 groupes (`languages`).
+La langue est une valeur descriptive. La réponse générique est bornée
+à 1 Mio et la projection [MCP](mcp.md#carte-générique-f17) à 256 Kio sur le fil.
+
+### Rechercher un mot
+
+`find --symbol QuoteRate` consulte les déclarations, sans ouvrir de
+source. `--candidates --verify` sollicite aussi la recherche textuelle.
+L’hôte doit accorder `read`, `verify` et `search`, même en mode Mentor.
+Un seul mot littéral de 1 à 128 caractères correspondant à `\w+` Unicode
+Python est admis. La casse et la forme Unicode sont conservées. Pas de
+mot composé avec des points ou des tirets, ni d’opérateur ou de motif.
+Les requêtes ordinaires acceptent toujours les identifiants et noms qualifiés.
+
+Les limites de mots suivent `\w`. Commentaires, chaînes, déclarations et
+notes comptent tous. `matches` et `total` concernent les symboles.
+`candidates` contient exclusivement `path`, `line`, `column` et
+`evidence="text"`. Tri par chemin puis position. La première ligne vaut
+1, la première colonne 0. Un LF termine une ligne, y compris dans CRLF.
+Un CR isolé ne commence pas de ligne. Les colonnes comptent les octets
+UTF-8 d’origine. `--limit` s’applique séparément aux deux listes.
+Le décompte des positions continue après la limite d’affichage
+(`limits` contient `candidates`). `candidate_total` reste exact.
+La recherche ne s’interrompt jamais pour fabriquer un total partiel.
+Une passe hors plafond, révoquée ou périmée ne donne aucune position.
+
+Lors d’une vérification, une seule passe fournit les empreintes et les
+octets. Les positions sont calculées après contrôle de fraîcheur.
+`stale` laisse `results={}`. Aucun texte, extrait ou dictionnaire de
+mots n’est enregistré. Les noms des symboles et les faits spécialisés
+restent dans l’index. Une recherche de texte n’ajoute aucune arête.
+
+### Enrichir et relire
+
+Exemple Python à exécuter dans le même environnement que l’atelier,
+avec `PYTHONPATH` pointant sur `src` et `tests`. Le double de test reçoit
+un chemin logique et les octets contrôlés. Il signale les deux définitions
+prévues dans les données fictives.
+
+```python
+import os
+from pathlib import Path
+from codemap_generic_fixture import FixtureProvider
+from orkyna.codemap import Access, LocalBuilder, LocalReader, Scope
+
+root = Path(os.environ["projet"]).resolve()
+scope = Scope("atelier", root, root.parent / "enriched.json", ("private",))
+host = Access(scope, frozenset({"build", "verify", "provider"}), "local")
+builder = LocalBuilder(host, extractors="generic", provider=FixtureProvider())
+assert builder.write("build", write_index=True)["code"] == 0
+mentor = Access(scope, frozenset({"read", "verify", "search"}))
+reader = LocalReader(mentor, extractors="generic").freeze()
+found = reader.query("find", symbol="QuoteRate", verify=True, candidates=True)
+for match in found["results"]["matches"]:
+    print(match["id"], match["path"], reader.query("impact", symbol=match["id"])["results"])
+```
+
+> Le fournisseur de test rapporte deux définitions homonymes dans
+> `api/rates.go:2` et `engine/lib.rs:1`. Le nom seul est ambigu. Je propose
+> de lire les deux sites avant de sélectionner un identifiant. Pour chacun,
+> le graphe est inconnu. La liste vide des appelants ne permet pas
+> d’écarter un impact.
+
+`impact` et `workset` donnent `not_found` sans définition, `ambiguous`
+avec plusieurs. Pour une déclaration externe sélectionnée, `definition`
+reste disponible avec `relations_known=false`, `total=null`,
+`limits=["relations_unknown"]` en l’absence d’autre limite et des listes
+vides. `suggest` respecte ce résultat. `hypothesis` demande deux lectures
+autorisées et exprime un rapprochement déclaré, sans modifier la carte.
+`LocalReader`, `MemoryReader` et `freeze()` utilisent le même sélecteur.
+Une lecture mémoire rapide reste sur l’instantané, une vérification utilise
+la portée d’origine. Aucune de ces opérations ne confère de droit d’écriture.
+
+Le port `SymbolProvider` expose `name`, `version` et un appel
+`(path, data)` renvoyant des `Declaration(line, name, kind, language, ordinal=0)`.
+Le fournisseur de confiance n’ouvre aucun fichier. Il doit changer sa
+version si sa configuration influe sur les faits. Chaque nom simple (128
+caractères maximum) doit apparaître comme mot sur la ligne annoncée.
+`ordinal` sépare des surcharges au même site sans conserver de signature.
+Les doublons identiques sont éliminés. Un lot vide ne prouve aucune prise
+en charge. Les défaillances empêchent la publication de la passe entière.
+
+### Fournisseurs facultatifs et retour
+
+Pour les écritures seulement, `--with-web` réutilise F10 et ses versions
+épinglées (`with_web=True` dans l’API). Sans cette option, les textes
+hors Python sont disponibles pour le fournisseur optionnel. Les lecteurs
+n’importent aucune grammaire. Dans l’atelier, pour une destination neuve
+et un binaire vérifié par l’hôte, hors projet, on peut utiliser cette commande.
+
+```sh
+python3 -B -m orkyna map build --project atelier --root "$projet" \
+  --index "$essai/ctags.json" --exclude private --extractors generic \
+  --write-index --ctags-bin "$ORKYNA_F17_CTAGS"
+```
+
+`--ctags-bin` autorise explicitement le chemin absolu donné. L’API exige
+ce même `Path` dans `Access(ctags_bin=...)` et `LocalBuilder(ctags_bin=...)`,
+le droit `provider` et les droits d’écriture habituels. Le mandat inclut
+l’effet supplémentaire `provider`. Mentor et MCP ne lancent aucun outil.
+Un fournisseur Python injecté est du code de confiance de l’hôte, soumis
+au même droit `provider`. Aucun programme n’est choisi sur le `PATH`.
+
+L’adaptateur contrôle le fichier régulier et ses parents, refuse liens,
+redirections et chemins internes. Deux sondes fixes vérifient les
+[champs JSON et extras](https://docs.ctags.io/en/latest/man/ctags.1.html).
+Un processus [interactif](https://docs.ctags.io/en/latest/interactive-mode.html)
+annonce son identité et sa version. Il reçoit uniquement `generate-tags`
+avec `filename` relatif, `size` en octets, LF puis le corps déjà lu.
+`--options=NONE` vient en premier, sans shell, dans un répertoire
+temporaire neutre avec environnement réduit. Les références sont
+désactivées et filtrées. Un lot doit se terminer par `completed` pour
+la commande en cours. Les champs libres, motifs et signatures sont écartés.
+Un titre composé présent à la ligne annoncée, par exemple un titre
+Markdown, ne devient pas un symbole simple. Un site incohérent invalide le lot.
+
+Sous Windows, une sonde interactive distincte utilise deux petits messages
+fictifs pour détecter la [traduction en mode texte de la bibliothèque C](https://learn.microsoft.com/fr-fr/cpp/c-runtime-library/file-translation-constants).
+Dans ce mode, le transport échappe les CR de chaque CRLF sur le fil.
+Le lecteur Ctags reçoit alors les octets d’origine, y compris les CRLF,
+et `size` reste la longueur exacte du fichier. Un Ctrl-Z ou un CR isolé
+en fin de fichier empêcherait une transmission fidèle sur ce flux.
+Le constructeur renvoie alors `provider_incompatible` avant l’envoi du
+fichier et conserve l’index précédent. Ces textes restent consultables
+avec une carte de base. Une entrée binaire ne nécessite aucune adaptation.
+
+Les limites sont 60 s au total, 5 s par échange, 64 Kio par ligne,
+8 niveaux JSON, 4 Mio et 4 096 tags par fichier, 32 Mio en sortie par
+processus. Sous Windows, un objet Job limite le groupe à un processus
+et 512 Mio. Sur les systèmes avec `prlimit`, les plafonds incluent
+512 Mio d’espace d’adressage et 60 s de CPU. Le processus est arrêté et
+récupéré en cas d’incident.
+L’hôte reste responsable de la confiance et de l’isolation du binaire.
+Un outil absent, incompatible ou interrompu donne un motif `provider_*`,
+sans sortie brute ni publication. Le transport simulé ne qualifie pas
+une installation réelle.
+
+Le manifeste `extractors` conserve les contrats de texte, d’analyse et
+de déclaration ainsi que les versions actives, sans chemin de binaire.
+`--verify` compare les sources sans exiger ces producteurs. Pour `update`,
+reprendre les options de construction. Un fichier modifié est réanalysé,
+un renommage retire puis ajoute, une suppression retire les anciens faits.
+Les faits compatibles sont réutilisés et les relations recalculées. Un
+changement de contrat ou de version demande `rebuild_required`. Pour retirer
+un outil, construire explicitement ailleurs. Pour revenir à v1 ou v2,
+reprendre l’index historique avec `--extractors python` ou `--extractors web`.
+La somme de contrôle ne certifie pas le producteur.
+
+### Vérifier Ctags réel
+
+Fournir un exécutable local de confiance, compatible JSON et mode interactif,
+avec Go et Rust. Le [test T120](../../tests/test_codemap_ctags.py) conserve
+le fichier fictif CRLF pendant la construction, vérifie les deux homonymes,
+une déclaration Rust après une ligne UTF-8 multioctet, la lecture sans
+processus et la réutilisation à la mise à jour. La variable ci-dessous
+est réservée au test. La CLI Map exige toujours l’option explicite.
+
+```sh
+export ORKYNA_F17_CTAGS="/chemin/absolu/vers/ctags"
+PYTHONPATH=src python3 -B -m unittest discover -s tests -p 'test_codemap_ctags.py' -v
+python3 -B tools/check_distribution.py --ctags-bin "$ORKYNA_F17_CTAGS" \
+  --web-wheels "$PWD/wheels" --mcp-wheels "$PWD/wheels"
+```
+
+La commande de distribution suppose les [wheels locales et les extensions
+installées](../../README.md#construire-et-contrôler-les-distributions). Le constructeur
+combine Python, les grammaires PHP, JavaScript, TypeScript, HTML pour Vue
+et Ctags. Le serveur avec MCP seul relit la carte, observe la péremption
+puis l’actualisation, pour les révisions `2025-11-25` et `2026-07-28`.
+
+Essai Windows x64 avec Python 3.11.9 et 3.12.14, SDK MCP 2.4.1 et
+[Universal Ctags 6.1.0](https://github.com/universal-ctags/ctags-win32/releases/tag/v6.1.0).
+L’archive `ctags-v6.1.0-clang-x64.zip` a été contrôlée avec le
+[SHA-256 du manifeste WinGet](https://github.com/microsoft/winget-pkgs/blob/master/manifests/u/UniversalCtags/Ctags/6.1.0/UniversalCtags.Ctags.installer.yaml).
+Sur l’atelier, le programme rapporte `api/rates.go:2` et `engine/lib.rs:1`
+pour `QuoteRate`. Les huit mentions restent distinctes de ces deux déclarations.
+
 ## Reproduire les mesures
+
+### Atelier F17 sous Windows avec Python 3.12.14
+
+`PYTHONPATH=src python3 -B tools/measure_codemap_generic.py` compare
+l’atelier puis le même jeu avec 250 textes supplémentaires et un fournisseur
+simulé. Chaque ligne JSON indique les fichiers ouverts, octets lus,
+réutilisations, appels au fournisseur, symboles, mentions si demandées,
+fractions de couverture, tailles d’index et de réponse UTF-8 compacte,
+et durée mesurée. Une publication inclut la seconde vérification des sources
+avant remplacement. Une consultation vérifiée ou une mise à jour à vide
+n’effectue qu’une passe.
+
+Sur cette exécution, les six symboles comprennent deux modules Python,
+deux fonctions Python et deux déclarations du double. Les couvertures
+texte, symboles et relations sont respectivement de 10/13, 4/13 et 2/13
+puis 260/263, 4/263 et 2/263. « Lectures » et « Octets » incluent l’index
+et sa copie temporaire. Les deux colonnes suivantes isolent les sources.
+Les appels comptent les fichiers remis au double. « — » signifie que
+les mentions n’ont pas été demandées. Les durées sont indicatives.
+
+| Fichiers | Opération | Lectures | Octets | Lectures sources | Octets sources | Réutilisés | Appels | Mentions | Index (o) | Durée (ms) | Réponse (o) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 13 | Construction | 25 | 6 481 | 24 | 946 | 0 | 8 | — | 5 535 | 133,84 | 1 404 |
+| 13 | Recherche rapide | 1 | 5 535 | 0 | 0 | 0 | 0 | — | 5 535 | 7,93 | 1 736 |
+| 13 | Recherche vérifiée | 13 | 6 008 | 12 | 473 | 0 | 0 | 8 | 5 535 | 52,06 | 2 274 |
+| 13 | Mise à jour à vide | 14 | 11 543 | 12 | 473 | 13 | 0 | — | 5 535 | 57,16 | 1 406 |
+| 13 | Un fichier modifié | 27 | 17 551 | 24 | 946 | 12 | 1 | — | 5 535 | 125,24 | 1 405 |
+| 263 | Construction | 525 | 87 261 | 524 | 11 726 | 0 | 258 | — | 75 535 | 1 440,56 | 1 417 |
+| 263 | Recherche rapide | 1 | 75 535 | 0 | 0 | 0 | 0 | — | 75 535 | 14,92 | 1 742 |
+| 263 | Recherche vérifiée | 263 | 81 398 | 262 | 5 863 | 0 | 0 | 258 | 75 535 | 351,24 | 2 457 |
+| 263 | Mise à jour à vide | 264 | 156 933 | 262 | 5 863 | 263 | 0 | — | 75 535 | 358,24 | 1 416 |
+| 263 | Un fichier modifié | 527 | 238 331 | 524 | 11 726 | 262 | 1 | — | 75 535 | 724,27 | 1 416 |
+
+### Boutique Python F09
 
 ```sh
 PYTHONPATH=src python3 -B tools/measure_codemap.py

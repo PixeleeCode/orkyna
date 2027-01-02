@@ -7,6 +7,7 @@ from threading import Lock, Thread
 from mcp import types
 
 from ..codemap import MapError
+from ..codemap.api import GENERIC_RESPONSE
 from .projection import failure
 from .tools import OPERATIONS, catalog
 
@@ -54,14 +55,16 @@ def _bounded(identifier, version, answer, web):
             answer["limits"].append("output")
         # Conserver au moins la première preuve de chaque parcours et ne jamais
         # raccourcir une chaîne. Les relations directes sont complémentaires.
-        for key in ("uncertain", "outgoing", "incoming", "related", "callers", "files", "matches"):
+        for key in ("uncertain", "outgoing", "incoming", "related", "callers", "files", "matches",
+                    "candidates", "directories"):
             items = answer["uncertain"] if key == "uncertain" else answer["results"].get(key, [])
             minimum = 0 if key in ("uncertain", "incoming", "outgoing") else 1
             if len(items) > minimum:
                 del items[len(items) // 2:]
                 break
         else:
-            refused = failure(answer["operation"], "response_too_large", web, 1)
+            refused = failure(answer["operation"], "response_too_large", web, 1,
+                              generic=answer["schema_version"] == GENERIC_RESPONSE)
             refused.update(truncated=True, limits=["output"])
             return _tool_result(identifier, version, refused)
 
@@ -118,10 +121,10 @@ class _Session:
                 answer = self.tools.call(op, args)
                 line = _bounded(identifier, version, answer, self.tools.web)
                 if answer["allowed"]:
-                    self.tools.authorize(args.get("verify", False))
+                    self.tools.authorize(args.get("verify", False), args.get("candidates", False))
             except MapError as error:
                 line = _tool_result(identifier, version,
-                                    failure(op, error.reason, self.tools.web, error.code))
+                                    self.tools.failure(op, error.reason, error.code))
             except Exception:
                 line = _error(identifier, types.INTERNAL_ERROR, "Read failed")
             with self.lock:
@@ -184,7 +187,7 @@ class _Session:
         elif method == "ping":
             result = {}
         elif method == "tools/list":
-            result = dict(tools=catalog())
+            result = dict(tools=catalog(self.tools.generic))
         elif method == "tools/call":
             op = OPERATIONS.get(request.params.name)
             if not op:

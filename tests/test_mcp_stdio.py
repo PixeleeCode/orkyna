@@ -88,6 +88,26 @@ class Transport(OfflineCliCase):
                 self.assertNotIn(str(self.root), str(result))
         self.assertEqual(self.snapshot(), before)
 
+    def test_t118_generic_directory_and_opt_in_candidates(self):
+        (self.tree / "NOTICE").write_bytes(b"QuoteRate\n")
+        self.options.extend(("--extractors", "generic"))
+        self.invoke("build", "--write-index")
+        expected = self.invoke("find", "--symbol", "QuoteRate", "--verify", "--candidates")
+        query = dict(symbol="QuoteRate", candidates=True, verify=True)
+        with self.server() as client:
+            client.discover()
+            self.assertEqual(client.call("find", failed=True, **query)["reason"], "permission_denied")
+        for modern in (False, True):
+            with self.server(modern=modern, options=self.options + ["--allow-candidates"]) as client:
+                tools = client.discover()
+                self.assertIn("candidates", tools[1]["inputSchema"]["properties"])
+                self.assertEqual(client.call("find", **query), project(expected))
+                self.assertEqual(client.call("status", directory="."),
+                                 project(self.invoke("status", "--directory", ".")))
+                for op in ("impact", "workset"):
+                    self.assertEqual(client.call(op, symbol=python.PRICE),
+                                     project(self.invoke(op, "--symbol", python.PRICE)))
+
     @WEB
     def test_t38_t40_web_publication_in_live_server(self):
         self.tree = web.boutique(self.root / "Boutique web")

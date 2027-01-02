@@ -1,4 +1,4 @@
-"""Recette F08 à F16 hors ligne, avec setuptools préinstallé."""
+"""Recette F08 à F17 hors ligne, avec setuptools préinstallé."""
 
 import argparse
 from configparser import ConfigParser
@@ -91,7 +91,8 @@ def source_files():
                       "tools/check_distribution.py", "docs/architecture/caa.md",
                       "docs/provenance.md", "tests/offline.py", "tests/codemap_fixture.py",
                       "tools/measure_codemap.py", "tools/measure_codemap_web.py",
-                      "tests/codemap_web_fixture.py", "tests/mcp_client.py"}
+                      "tests/codemap_web_fixture.py", "tests/mcp_client.py",
+                      "tests/codemap_generic_fixture.py", "tools/measure_codemap_generic.py"}
     names.update("tests/fixtures/" + Path(n).name for n in PROFILES.values())
     for pattern in ("src/orkyna/*.py", "src/orkyna/history/*.py", "src/orkyna/memory/*.py",
                     "src/orkyna/workflow/*.py", "src/orkyna/codemap/*.py", "src/orkyna/mcp_server/*.py",
@@ -554,6 +555,59 @@ def exercise_map(work, cwd, cli, env):
     return results
 
 
+def exercise_generic(work, cwd, python, cli, env, ctags_bin):
+    root = work / "Atelier F17"
+    base, enriched = work / "generic.json", work / "enriched.json"
+    # L'hôte injecte le double une seule fois. La CLI installée n'a accès à
+    # aucun module de test lors des consultations dans les processus suivants.
+    run(cwd, env, python, "-I", "-B", "-c", """
+import sys
+from pathlib import Path
+from orkyna.codemap import Access, LocalBuilder, Scope
+sys.path.insert(0, sys.argv[1])
+from codemap_generic_fixture import atelier, FixtureProvider
+scope = Scope("atelier", atelier(Path(sys.argv[2])), Path(sys.argv[3]), ("private",))
+access = Access(scope, frozenset({"verify", "build", "provider"}), "local")
+builder = LocalBuilder(access, extractors="generic", provider=FixtureProvider())
+assert builder.write("build", write_index=True)["code"] == 0
+""", ROOT / "tests", root, enriched)
+
+    def invoke(index, action, *options, code=0):
+        blob = run(cwd, env, cli, "map", action, "--project", "atelier", "--root", root,
+                   "--index", index, "--extractors", "generic", "--exclude", "private",
+                   "--json", *options, code=code)
+        require(b"SAMPLE_LITERAL_731" not in blob and b"MASKED_DATA_182" not in blob, "Fuite F17")
+        data = json.loads(blob)
+        require(data["schema_version"] == "orkyna.map.response/3" and data["code"] == code,
+                "Réponse générique")
+        return data
+
+    invoke(base, "build", "--write-index")
+    require(invoke(base, "status", "--directory", "rules")["coverage"]["text_files"] == 10,
+            "Textes F17")
+    require(not invoke(base, "update", "--write-index")["results"]["published"], "Réécriture F17")
+    results = []
+    cases = [(base, 0), (enriched, 2)]
+    if ctags_bin:
+        tagged = work / "ctags.json"
+        built = invoke(tagged, "build", "--write-index", "--ctags-bin", ctags_bin)
+        print(f"{work.name} — Universal Ctags {built['extractors']['provider']['version']}")
+        cases.append((tagged, 2))
+    for index, count in cases:
+        found = invoke(index, "find", "--symbol", "QuoteRate", "--verify", "--candidates")["results"]
+        require((found["total"], found["candidate_total"]) == (count, 8), "Occurrences F17")
+        if index != base and index != enriched:
+            require([(m["provider"], m["path"], m["line"]) for m in found["matches"]] == [
+                ("ctags", "api/rates.go", 2), ("ctags", "engine/lib.rs", 1)], "Déclarations T120")
+        results.append(found)
+        reason = invoke(index, "impact", "--symbol", "QuoteRate", code=1)["reason"]
+        require(reason == ("ambiguous" if count else "not_found"), "Impact F17")
+        require(invoke(index, "workset", "--symbol", "apply_rate")["results"]["total"] == 1,
+                "Appel Python F17")
+    print(f"{work.name} — F17, cartes de base et enrichie relues sans le fournisseur")
+    return results
+
+
 def exercise_web(work, cwd, cli, env, enabled):
     sys.path.insert(0, str(ROOT / "tests"))
     try:
@@ -634,7 +688,7 @@ def install_wheel(venv, cwd, setup, wheel, extras):
     return python, cli
 
 
-def exercise_mcp(work, cwd, env, cli, wheel, extras, setup):
+def exercise_mcp(work, cwd, env, cli, wheel, extras, setup, ctags_bin):
     sys.path.insert(0, str(ROOT / "tests"))
     try:
         import codemap_fixture
@@ -682,11 +736,47 @@ def exercise_mcp(work, cwd, env, cli, wheel, extras, setup):
                 results.append(web_recipe(client, root, update))
         require(results[-1] == results[-2], "Lecture MCP différente sans grammaires")
         print(f"{work.name} — MCP web avec et sans grammaires, actualisation externe conforme")
+
+        # Le serveur n'a que l'extra MCP. Seule la CLI de construction reçoit
+        # les options web et le chemin du producteur éventuellement autorisé.
+        root = codemap_web_fixture.boutique(work / "Atelier MCP F17")
+        write_files(root, {"api/rates.go": b"package api\r\nfunc QuoteRate() {}\r\n",
+                           "engine/lib.rs": b"pub fn QuoteRate() {}\n",
+                           "notes/NOTICE": "🧭 QuoteRate\r\n".encode()})
+        index = work / "generic-mcp.json"
+        args = ("--project", "atelier", "--root", root, "--index", index, "--extractors", "generic")
+        build_args = (*args, "--write-index", "--with-web", "--json")
+        if ctags_bin:
+            build_args += ("--ctags-bin", ctags_bin)
+        run(cwd, env, cli, "map", "build", *build_args)
+        command = (reader, "mcp", "serve", *args, "--allow-verify", "--allow-candidates")
+        for modern in (False, True):
+            original = index.read_bytes()
+
+            def update_generic():
+                require(index.read_bytes() == original, "Écriture du serveur MCP F17")
+                out = json.loads(run(cwd, env, cli, "map", "update", *build_args))
+                require(out["metrics"]["provider_calls"] == 0, "Renvoi de sources inchangées")
+
+            with session(command, cwd, env, modern=modern) as client:
+                results.append(web_recipe(client, root, update_generic, schema="orkyna.map.response/3"))
+                found = client.call("find", symbol="QuoteRate", verify=True, candidates=True)["results"]
+                require(found["candidate_total"] == 3 and found["total"] == (2 if ctags_bin else 0),
+                        "Mentions et définitions MCP F17")
+                for match in found["matches"]:
+                    impact = client.call("impact", symbol=match["id"])["results"]
+                    require(match["provider"] == "ctags" and impact["relations_known"] is False
+                            and impact["total"] is None and not impact["callers"], "Faux appel MCP F17")
+            if not modern:
+                (root / "front/http.js").write_bytes(codemap_web_fixture.FILES["front/http.js"].encode())
+                run(cwd, env, cli, "map", "update", *build_args)
+        require(results[-1] == results[-2], "Divergence entre les deux révisions MCP F17")
+        print(f"{work.name} — carte générique web relue avec MCP seul sur les deux révisions")
     require(not list(cwd.iterdir()), "Effet de MCP dans le répertoire courant")
     return results
 
 
-def exercise(work, wheel, sources, reports, extras):
+def exercise(work, wheel, sources, reports, extras, ctags_bin):
     work.mkdir()
     # Les outils d’installation peuvent initialiser leurs propres caches sous Linux.
     # Contrôler Orkyna avec un profil neuf, sans effacer les traces de la préparation.
@@ -709,8 +799,9 @@ def exercise(work, wheel, sources, reports, extras):
     require(help_text == run(cwd, env, python, "-I", "-B", "-X", "utf8", "-m", "orkyna", "--help"),
             "Interfaces CLI différentes")
     map_results = exercise_map(work, cwd, cli, env)
+    map_results.extend(exercise_generic(work, cwd, python, cli, env, ctags_bin))
     map_results.extend(exercise_web(work, cwd, cli, env, "web" in extras))
-    map_results.extend(exercise_mcp(work, cwd, env, cli, wheel, extras, setup))
+    map_results.extend(exercise_mcp(work, cwd, env, cli, wheel, extras, setup, ctags_bin))
     project = ("--project", "sample")
     direct = (*project, "--reader", "direct")
 
@@ -789,7 +880,10 @@ def main():
     parser.add_argument("--web-wheels", type=Path, help="Répertoire local des cinq wheels web")
     parser.add_argument("--mcp-wheels", type=Path, help="Wheels locales du SDK MCP et de ses dépendances")
     parser.add_argument("--skills-wheels", type=Path, help="Répertoire local de la wheel PyYAML")
+    parser.add_argument("--ctags-bin", type=Path, help="Binaire Universal Ctags de confiance pour T120")
     options = parser.parse_args()
+    if options.ctags_bin and not options.ctags_bin.is_absolute():
+        parser.error("Chemin absolu du binaire de confiance requis")
     extras = {key: path.resolve(strict=True) for key, path in
               (("web", options.web_wheels), ("mcp", options.mcp_wheels),
                ("skills", options.skills_wheels)) if path}
@@ -800,6 +894,8 @@ def main():
         work = Path(tmp).resolve()
         env = environment(work)
         source_env = dict(env, PYTHONPATH="src")
+        if options.ctags_bin:
+            source_env["ORKYNA_F17_CTAGS"] = str(options.ctags_bin)
         for name in extras:
             source_env["ORKYNA_REQUIRE_" + name.upper()] = "1"
         sources = source_files()
@@ -839,8 +935,8 @@ def main():
               f"suite du sdist réussie ({len(skipped)} ignorés)")
         rebuilt = build(extracted, env, "wheel", work / "reconstruction")
         require(contents == check_wheel(rebuilt, sources), "Contenus des wheels différents")
-        first = exercise(work / "directe", direct, sources, reports, extras)
-        second = exercise(work / "reconstruite", rebuilt, sources, reports, extras)
+        first = exercise(work / "directe", direct, sources, reports, extras, options.ctags_bin)
+        second = exercise(work / "reconstruite", rebuilt, sources, reports, extras, options.ctags_bin)
         require(first == second, "Résultats différents entre installations")
 
 

@@ -28,7 +28,9 @@ def _transport(root):
     return serve
 
 
-def local_reader(scope, extractors, allow_verify):
+def local_reader(scope, extractors, allow_verify, allow_candidates=False):
+    if allow_candidates and (not allow_verify or extractors != "generic"):
+        raise MapError("invalid_request", 2)
     identity, parent = locations(scope)
     try:
         regular(scope.index)
@@ -44,8 +46,10 @@ def local_reader(scope, extractors, allow_verify):
                 raise MapError("scope_mismatch", 2)
         return True
 
-    grants = frozenset({"read", "verify"} if allow_verify else {"read"})
-    return LocalReader(Access(scope, grants, permit=permit), extractors=extractors)
+    grants = {"read", "verify"} if allow_verify else {"read"}
+    if allow_candidates:
+        grants.add("search")
+    return LocalReader(Access(scope, frozenset(grants), permit=permit), extractors=extractors)
 
 
 def main(argv):
@@ -58,17 +62,19 @@ def main(argv):
         "serve", allow_abbrev=False, description="Lire un index Map existant sur stdio.")
     for name in ("project", "root", "index"):
         command.add_argument("--" + name, required=True)
-    command.add_argument("--extractors", choices=("python", "web"), default="python")
+    command.add_argument("--extractors", choices=("python", "web", "generic"), default="python")
     command.add_argument("--exclude", action="append", default=[], metavar="NOM")
     command.add_argument("--allow-verify", action="store_true",
                          help="Permettre de relire et hacher les sources sur demande.")
+    command.add_argument("--allow-candidates", action="store_true",
+                         help="Permettre les occurrences en mode generic avec --allow-verify.")
     args = parser.parse_args(argv)
     try:
         if not args.root.strip() or not args.index.strip():
             raise MapError("invalid_scope", 2)
         scope = Scope(args.project, Path(args.root).absolute(), Path(args.index).absolute(),
                       tuple(args.exclude))
-        reader = local_reader(scope, args.extractors, args.allow_verify)
+        reader = local_reader(scope, args.extractors, args.allow_verify, args.allow_candidates)
     except (OSError, OutputError, MapError, ValueError, RuntimeError) as error:
         print(error.reason if isinstance(error, MapError) else "unsafe_path", file=sys.stderr)
         return 2

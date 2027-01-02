@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import sys
 
-from .api import Access, READS, Scope, WRITES, response
+from .api import Access, GENERIC_RESPONSE, READS, Scope, WRITES, response
 from .local import LocalBuilder, LocalReader
 from .registry import WEB_RESPONSE
 
@@ -24,28 +24,46 @@ def main(argv):
         for name in ("project", "root", "index"):
             command.add_argument("--" + name, required=True)
         command.add_argument("--mode", choices=("local", "mentor"), default="local")
-        command.add_argument("--extractors", choices=("python", "web"), default="python")
+        command.add_argument("--extractors", choices=("python", "web", "generic"), default="python")
         command.add_argument("--exclude", action="append", default=[], metavar="NAME")
         command.add_argument("--json", action="store_true")
         if action in WRITES:
             command.add_argument("--write-index", action="store_true")
+            command.add_argument("--with-web", action="store_true",
+                                 help="Ajouter les extracteurs web à la carte générique.")
+            command.add_argument("--ctags-bin", type=Path, metavar="CHEMIN_ABSOLU",
+                                 help="Autoriser ce binaire Universal Ctags de confiance en v3.")
             continue
         command.add_argument("--verify", action="store_true")
         command.add_argument("--limit", type=int, default=10)
         if action != "status":
             command.add_argument("--symbol", required=True)
+        else:
+            command.add_argument("--directory", help="Dossier logique de la carte générique.")
+        if action == "find":
+            command.add_argument("--candidates", action="store_true",
+                                 help="Chercher aussi le mot dans les textes v3 avec --verify.")
         if action in ("impact", "workset"):
             command.add_argument("--include-related", action="store_true")
             command.add_argument("--depth", type=int, default=3)
             command.add_argument("--budget", type=int, default=1000)
     try:
         args = parser.parse_args(argv)
+        if args.extractors != "generic" and any(getattr(args, name, None) is not None
+                                                for name in ("directory", "ctags_bin")):
+            parser.error("Option réservée au mode generic.")
+        if args.extractors != "generic" and (getattr(args, "with_web", False)
+                                             or getattr(args, "candidates", False)):
+            parser.error("Option réservée au mode generic.")
     except argparse.ArgumentError:
         action = argv[0] if argv and argv[0] in (*READS, *WRITES) else "map"
         answer = response(action, "invalid_arguments", 2)
         if ("--extractors=web" in argv or any(k == "--extractors" and value == "web"
                                              for k, value in zip(argv, argv[1:]))):
             answer["schema_version"] = WEB_RESPONSE
+        if ("--extractors=generic" in argv or any(k == "--extractors" and value == "generic"
+                                                 for k, value in zip(argv, argv[1:]))):
+            answer["schema_version"] = GENERIC_RESPONSE
         print(json.dumps(answer))
         return 2
     return run(args)
@@ -57,7 +75,13 @@ def _human(answer):
     if coverage:
         lines.append(f"{coverage['analyzed']}/{coverage['inspected']} fichiers analysés, "
                      f"{coverage['excluded']} exclus, {coverage['errors']} en erreur.")
-        for language, counts in sorted(coverage.get("by_language", {}).items()):
+        if "text_files" in coverage:
+            lines.append(f"Projet {answer['scope']['declared']['project']} · "
+                         f"{coverage['text_files']} textes, {coverage['symbol_files']} fichiers "
+                         f"couverts pour les symboles, {coverage['relation_files']} pour les relations.")
+        groups = coverage.get("by_language", {})
+        for language, counts in (sorted(groups.items()) if isinstance(groups, dict) else
+                                 ((g["language"] or "inconnu", g) for g in groups)):
             lines.append(f"  {language} · {counts['analyzed']} analysés, {counts['partial']} partiels, "
                          f"{counts['ignored']} ignorés, {counts['unsupported']} sans extracteur, "
                          f"{counts['errors']} en erreur")
@@ -65,18 +89,32 @@ def _human(answer):
         lines.append("Index publié." if result["published"] else "Index inchangé.")
     if "definition" in result:
         d = result["definition"]
-        lines.append(f"{d['name']} — {d['path']}:{d['line']}")
+        via = f" ({d['provider']})" if "provider" in d else ""
+        lines.append(f"{d['name']}{via} — {d['path']}:{d['line']}")
+    if result.get("relations_known") is False:
+        lines.append("Déclaration rapportée. Relations inconnues, impact indéterminé.")
+    for folder in result.get("directories", []):
+        lines.append(f"  {folder['path']}/")
     for item in result.get("matches", result.get("files", result.get("callers", []))):
         if "symbol" in item:
             s = item["symbol"]
             reason = "test candidat" if item["test"] else "appelant"
             lines.append(f"  {item['distance']} · {reason} {s['name']} — {s['path']}:{s['line']}")
         elif "line" in item:
-            lines.append(f"  {item['name']} — {item['path']}:{item['line']}")
+            via = f" ({item['provider']}, {item['id']})" if "provider" in item else ""
+            lines.append(f"  {item['name']}{via} — {item['path']}:{item['line']}")
         else:
-            lines.append(f"  {item['path']} — {item['state']}")
+            detail = " · " + ", ".join(item["capabilities"]) if "capabilities" in item else ""
+            if "capabilities" in item and item["reason"]:
+                detail += " · " + item["reason"]
+            lines.append(f"  {item['path']} — {item['state']}{detail}")
             for diag in item.get("diagnostics", []):
                 lines.append(f"    {diag['reason']} · {diag['line']}:{diag['column']}")
+    if "candidates" in result:
+        lines.append(f"{result['total']} définition(s), {result['candidate_total']} mention(s). "
+                     "Pistes à lire sous mandat, sans preuve d’appel.")
+        for hit in result["candidates"]:
+            lines.append(f"  texte · {hit['path']}:{hit['line']}:{hit['column']}")
     for hit in result.get("related", []):
         symbol = hit["symbol"]
         label = "hypothèse HTTP" if hit["certainty"] == "hypothesis" else "relation statique"
@@ -109,15 +147,26 @@ def run(args):
         answer = response(op, "invalid_scope", 2)
         if args.extractors == "web":
             answer["schema_version"] = WEB_RESPONSE
+        elif args.extractors == "generic":
+            answer["schema_version"] = GENERIC_RESPONSE
     else:
         scope = Scope(args.project, Path(args.root).absolute(), Path(args.index).absolute(),
                       tuple(args.exclude))
-        access = Access(scope, frozenset({"read", "verify", *WRITES}), args.mode)
+        grants = {"read", "verify", *WRITES}
+        binary = getattr(args, "ctags_bin", None)
+        if binary is not None:
+            grants.add("provider")
+        if getattr(args, "candidates", False) and args.verify:
+            grants.add("search")
+        access = Access(scope, frozenset(grants), args.mode, ctags_bin=binary)
         if op in WRITES:
-            answer = LocalBuilder(access, extractors=args.extractors).write(op, write_index=args.write_index)
+            builder = LocalBuilder(access, extractors=args.extractors, with_web=args.with_web,
+                                   ctags_bin=binary)
+            answer = builder.write(op, write_index=args.write_index)
         else:
             options = {k: v for k, v in vars(args).items()
-                       if k in ("symbol", "verify", "depth", "budget", "limit", "include_related")}
+                       if k in ("symbol", "verify", "depth", "budget", "limit", "include_related",
+                                "directory", "candidates")}
             answer = LocalReader(access, extractors=args.extractors).query(op, **options)
     encoding = sys.stdout.encoding or "utf-8"
     if args.json:

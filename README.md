@@ -347,6 +347,40 @@ remonter au clic dans `Devis.vue` sans prouver qu’une requête a eu lieu.
 `--include-related` ajoute ces preuves à part. Pour reprendre la carte Python,
 reprendre son chemin d’index v1 et omettre les deux options web.
 
+### Explorer un format inconnu
+
+Avec `--extractors generic`, Orkyna inventorie les chemins autorisés et
+peut rechercher un mot dans les textes UTF-8, même sans extension. L’analyse
+Python est intégrée. Cet exemple crée [l’atelier fictif F17](tests/codemap_generic_fixture.py)
+depuis les sources dans un répertoire temporaire, en shell POSIX.
+
+```sh
+export PYTHONPATH="$PWD/src:$PWD/tests" PYTHONDONTWRITEBYTECODE=1
+essai="$(mktemp -d)" || exit 1
+export projet="$essai/Atelier"
+python3 -B -c 'from pathlib import Path; import os, codemap_generic_fixture as f; f.atelier(Path(os.environ["projet"]))'
+carte_generique() {
+  action="$1"
+  shift
+  python3 -B -m orkyna map "$action" --project atelier --root "$projet" \
+    --index "$essai/generic.json" --exclude private --extractors generic "$@"
+}
+carte_generique build --write-index
+carte_generique status --directory .
+carte_generique status --directory rules
+carte_generique find --symbol QuoteRate
+carte_generique find --symbol QuoteRate --candidates --verify --mode mentor --json
+carte_generique impact --symbol core.rates.apply_rate --verify
+carte_generique update --write-index
+```
+
+L’atelier contient 10 textes admissibles sur 13 fichiers. La recherche
+vérifiée signale 8 mentions dans 7 fichiers, dont deux dans la même note.
+La carte de base ne situe aucune déclaration de `QuoteRate`. L’appelant
+Python de `apply_rate` reste identifiable. Le [contrat F17](docs/contracts/codemap.md#carte-générique-f17)
+explique les droits, les niveaux de preuve et l’enrichissement facultatif
+par le web ou un binaire Universal Ctags explicitement autorisé.
+
 ### Interroger une carte depuis un agent
 
 Avec la wheel locale et les dépendances préparées dans `wheels/`, installer
@@ -658,21 +692,24 @@ d’autres processus, vérifie le refus Mentor et l’actualise. Elle retire
 ensuite la carte avant de rejouer le parcours F08. Elle vérifie aussi le
 rendu v2 du même TOML renommé dans deux dossiers indépendants. Le
 `sdist` fournit les exemples portables v2 et v3, les jeux d’évaluation F14 et F15
-et le parcours F16. Les deux installations vérifient les lectures locales,
+et les parcours F16 et F17. Les deux installations vérifient les lectures locales,
 les 15 variantes de simulation, les budgets et les dépendances.
 Les deux installations rejouent les bilans et comparaisons v1 et v2 hors des sources.
 La wheel et `sample` conservent
 uniquement les ressources du projet de triage.
 Cette étape reste extérieure à `unittest` et aux processus CLI.
 Sous Windows, le lanceur Microsoft Store de Python 3.11 peut rediriger
-un environnement imbriqué vers son parent. La recette utilise l'interpréteur
-de base pour créer les environnements, puis vérifie le préfixe et les
-dossiers d'installation avant toute installation.
+un environnement imbriqué vers son parent. Avec ce lanceur, laisser
+`USERPROFILE` et `LOCALAPPDATA` inchangés au démarrage du pilote pour
+qu’il puisse retrouver l’interpréteur de base. La recette isole elle-même
+les profils des sous-processus, puis vérifie le préfixe et les dossiers
+d’installation avant tout appel à pip.
 En cas de refus, relancer la recette avec le chemin explicite de
 l’interpréteur CPython classique dans un environnement neuf.
 
 ```sh
 python3 -B tools/check_distribution.py
+PYTHONPATH=src python3 -B tools/measure_codemap_generic.py
 ```
 
 Pour F13, préparer les wheels de construction et de PyYAML comme dans
@@ -717,7 +754,9 @@ python3 -B tools/check_distribution.py --mcp-wheels "$PWD/wheels" --web-wheels "
 
 Chaque recette MCP exige une session stdio avec chaque révision depuis
 un répertoire vide pour les deux wheels. La recette combinée construit la
-carte web séparément et la relit aussi avec MCP seul, sans les grammaires.
+carte web et la carte générique puis les relit avec MCP seul, sans les
+grammaires. Pour inclure [Ctags réel dans la recette F17](docs/contracts/codemap.md#vérifier-ctags-réel),
+ajouter `--ctags-bin` suivi du chemin absolu du binaire de confiance.
 
 Pour conserver les deux fichiers, utiliser une **copie propre** ou une
 extraction neuve, sans ancien `build/` ou `dist/`. Le backend peut créer
@@ -750,8 +789,8 @@ Avec `PYTHONPATH=src` seul, utiliser directement le projet de la racine.
 | [Memory](docs/contracts/memory.md) | API Python et `InMemoryStore` | Reçus et réconciliation testés sur le même objet éphémère. Aucun format persistant validé. |
 | [History](docs/contracts/history.md) | `LocalStore` v1 | Captures, vérification et restauration confirmée sur arbres jetables. Anciens magasins et reprise après redémarrage non vérifiés. |
 | [Coordination](docs/contracts/workflow.md) et [reprise](docs/contracts/recovery.md) | F06 et F07, restitution `version=1` | Huit simulations, état en mémoire. Une observation de l’arbre ne confirme pas une publication History. Recontrôler l’autorisation avant toute reprise. |
-| [Map](docs/contracts/codemap.md) | CLI `map` et API Python, index et réponses v1 (Python) ou v2 (web) | Inventaire local, liens statiques et requêtes bornées. Ni service, ni actualisation automatique. |
-| [MCP](docs/contracts/mcp.md) | `orkyna mcp serve`, SDK 2.4.1, stdio `2025-11-25` et `2026-07-28` | Pilote indépendant sur boutiques fictives, projection `orkyna.mcp.map/1`. Aucun client IA réel qualifié. |
+| [Map](docs/contracts/codemap.md) | CLI `map` et API Python, index et réponses v1 (Python), v2 (web) ou v3 (générique) | Inventaire local, mentions sur demande, déclarations et liens statiques. |
+| [MCP](docs/contracts/mcp.md) | `orkyna mcp serve`, SDK 2.4.1, stdio `2025-11-25` et `2026-07-28` | Pilote indépendant sur boutiques fictives, projections `orkyna.mcp.map/1` et `orkyna.mcp.map/2`. Aucun client IA réel qualifié. |
 
 Ces constats ne garantissent pas la stabilité des interfaces. Pour signaler
 une dépréciation, préciser dans le contrat et les notes de version la surface

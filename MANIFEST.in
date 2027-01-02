@@ -26,4 +26,5 @@ include docs/contracts/codemap.md docs/contracts/mcp.md
 include tests/mcp_client.py
 include tests/offline.py tests/codemap_fixture.py tools/measure_codemap.py
 include tests/codemap_web_fixture.py tools/measure_codemap_web.py
+include tests/codemap_generic_fixture.py tools/measure_codemap_generic.py
 include tests/fixtures/orkyna-triage.toml tests/fixtures/orkyna-triage.agent.md

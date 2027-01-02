@@ -57,7 +57,7 @@ absolu et un argument par élément. Adapter les chemins et retirer
 
 ## Mandat et fraîcheur
 
-Le lancement fixe `--project`, `--root`, `--index`, `--extractors python|web`
+Le lancement fixe `--project`, `--root`, `--index`, `--extractors python|web|generic`
 et les `--exclude NOM` répétés de la construction. Les [contrôles de
 Map](codemap.md#api-et-mandat) s’appliquent en mode Mentor. Le lancement
 vérifie les métadonnées des répertoires et la sûreté de la destination.
@@ -122,9 +122,34 @@ donne `-32022` et les versions prises en charge.
 caractères. `limit` borne l’affichage (1 à 100, défaut 10), `depth` le
 nombre de niveaux (1 à 20, défaut 3) et `budget` le travail de parcours
 (1 à 50 000, défaut 1 000). Les deux booléens valent `false` par défaut.
-`include_related=true` requiert la carte web. Toute clé supplémentaire,
+`include_related=true` requiert une carte web ou générique. Toute clé supplémentaire,
 valeur nulle ou conversion implicite est refusée. `readOnlyHint` décrit
 l’outil, les autorisations sont contrôlées indépendamment.
+
+## Carte générique F17
+
+Sur l’[atelier fictif](../../README.md#explorer-un-format-inconnu), lancer
+le serveur installé avec le même interpréteur et les mêmes exclusions.
+
+```sh
+orkyna mcp serve --project atelier --root "$projet" --index "$essai/generic.json" \
+  --exclude private --extractors generic --allow-verify --allow-candidates
+```
+
+Seul le catalogue générique ajoute `directory` à `orkyna_map_status`
+(par exemple `{"directory":"rules"}`) et `candidates` à `orkyna_map_find`.
+Pour les positions, envoyer `{"symbol":"QuoteRate","verify":true,"candidates":true}`.
+L’hôte doit accorder les deux options au lancement. `--allow-verify` seul
+permet la vérification des empreintes. `--allow-candidates` seul est refusé.
+Les outils ne peuvent choisir ni le constructeur, ni le fournisseur, ni un
+exécutable. Une révocation avant restitution élimine la réponse.
+
+`orkyna.map.response/3` utilise `orkyna.mcp.map/2` pour les quatre lectures.
+Les champs publics ajoutent les capacités, le fournisseur, les groupes de
+langues sous forme de liste, les dossiers, les mentions et `relations_known`.
+La portée reste celle de l’instance. Les détails du manifeste et les
+identités locales restent privés. Une définition rapportée seule laisse
+`total=null` sur les parcours. Voir les [preuves de la v3](codemap.md#carte-générique-f17).
 
 ## Exemple sur la boutique web
 

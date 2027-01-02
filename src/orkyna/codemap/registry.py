@@ -2,7 +2,7 @@
 
 from pathlib import PurePosixPath
 
-from .api import INDEX, MapError
+from .api import GENERIC_INDEX, INDEX, MapError
 from .python import PythonExtractor
 
 WEB_INDEX = "orkyna.map.index/2"
@@ -31,9 +31,15 @@ def language(path):
 
 
 class Registry:
-    def __init__(self, selection=None, versions=None):
+    def __init__(self, selection=None, versions=None, *, with_web=False):
+        self.generic = selection == "generic"
         self.web = selection == "web"
-        if self.web:
+        self.with_web = with_web
+        if self.generic:
+            self.index = GENERIC_INDEX
+            self.versions = None  # Les lecteurs valident le manifeste incorporé.
+            self.custom = {".py": PythonExtractor()}
+        elif self.web:
             self.versions = WEB_VERSIONS.copy()
             self.index = WEB_INDEX
         else:
@@ -48,9 +54,9 @@ class Registry:
             self.versions = versions
 
     def prepare(self, root, extra):
-        if not self.web:
+        if not (self.web or self.with_web):
             return self.custom
         from .web import WebExtractor, parsers
         loaded = parsers(root)
-        adapters = {ext: WebExtractor(loaded, extra, self.versions[ext]) for ext in LANGUAGES}
+        adapters = {ext: WebExtractor(loaded, extra, WEB_VERSIONS[ext]) for ext in LANGUAGES}
         return {".py": PythonExtractor(), **adapters}

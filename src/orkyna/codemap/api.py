@@ -1,13 +1,15 @@
 """Ports et contrôle du mandat Map. Aucun accès implicite au projet."""
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 INDEX = "orkyna.map.index/1"
 RESPONSE = "orkyna.map.response/1"
+GENERIC_INDEX = "orkyna.map.index/3"
+GENERIC_RESPONSE = "orkyna.map.response/3"
 READS = ("status", "find", "impact", "workset")
 WRITES = ("build", "update")
 
@@ -33,11 +35,13 @@ class Access:
     mode: str = "mentor"
     denied: frozenset[str] = frozenset()
     permit: Callable[[Scope, str], bool] | None = None
+    ctags_bin: Path | None = None
 
     def require(self, *operations: str) -> None:
         for op in operations:
-            if (self.mode not in ("mentor", "local") or op not in ("read", "verify", *WRITES)
-                    or (self.mode == "mentor" and op in WRITES)):
+            if (self.mode not in ("mentor", "local")
+                    or op not in ("read", "verify", "search", "provider", *WRITES)
+                    or (self.mode == "mentor" and op in (*WRITES, "provider"))):
                 raise MapError("mode_denied", 2)
             if (op not in self.grants or op in self.denied
                     or self.permit is not None and self.permit(self.scope, op) is not True):
@@ -52,6 +56,24 @@ class Extractor(Protocol):
     version: str
 
     def __call__(self, path: str, data: bytes) -> dict: ...
+
+
+@dataclass(frozen=True, order=True)
+class Declaration:
+    line: int
+    name: str
+    kind: str
+    language: str
+    ordinal: int = 0
+
+
+class SymbolProvider(Protocol):
+    """Adaptateur de confiance fourni par l'hôte. Aucun droit d'ouvrir le projet."""
+
+    name: str
+    version: str
+
+    def __call__(self, path: str, data: bytes) -> Iterable[Declaration]: ...
 
 
 def response(operation: str, reason="ok", code=0) -> dict:
@@ -72,44 +94,72 @@ def _execute(operation, action):
 class CodeMapReader(ABC):
     effects: tuple[str, ...] = ()
     web = False
+    generic = False
 
     def __init__(self, access: Access):
         self.access = access
 
-    def authorize(self, verify=False):
+    def authorize(self, verify=False, search=False):
         self.access.require("read", *(("verify",) if verify else ()))
+        if search:
+            if not self.generic or not verify:
+                raise MapError("invalid_request", 2)
+            self.access.require("search")
         if self.effects != ("read",):
             raise MapError("effects_unknown", 2)
 
     @abstractmethod
-    def _load(self, verify: bool) -> tuple[dict, str, dict]:
+    def _load(self, verify: bool, search=None) -> tuple[dict, str, dict]:
         """Instantané validé, fraîcheur et compteurs de la requête."""
         ...
 
     def query(self, operation: str, *, symbol: str | None = None, verify=False,
-              depth=3, budget=1000, limit=10, include_related=False) -> dict:
+              depth=3, budget=1000, limit=10, include_related=False,
+              directory: str | None = None, candidates=False) -> dict:
         def run():
-            self.authorize(verify)
+            if not self.generic:
+                self.authorize(verify)
             if (operation not in READS or type(verify) is not bool
+                    or type(candidates) is not bool
+                    or candidates and (not self.generic or operation != "find" or not verify)
+                    or directory is not None and (not self.generic or operation != "status")
                     or type(include_related) is not bool
-                    or include_related and (not self.web or operation not in ("impact", "workset"))
+                    or include_related and (not (self.web or self.generic)
+                                            or operation not in ("impact", "workset"))
                     or (operation != "status" and
                         (not isinstance(symbol, str) or not 1 <= len(symbol.strip()) <= 1024))
                     or not all(type(v) is int and 1 <= v <= cap
                                for v, cap in ((depth, 20), (limit, 100), (budget, 50000)))):
                 raise MapError("invalid_request", 2)
-            snapshot, freshness, metrics = self._load(verify)
-            self.authorize(verify)
+            from .generic import Search, check_directory
+            if directory is not None:
+                check_directory(directory, self.access.scope.exclude)
+            search = Search(symbol, limit) if candidates else None
+            if self.generic:
+                self.authorize(verify, candidates)
+            if search is None:
+                snapshot, freshness, metrics = self._load(verify)
+            else:
+                snapshot, freshness, metrics = self._load(verify, search)
+            if candidates:
+                self.authorize(verify, True)
+            else:
+                self.authorize(verify)
             from .graph import project
-            return project(snapshot, response(operation), freshness, metrics,
-                           symbol, depth, budget, limit, include_related)
+            result = project(snapshot, response(operation), freshness, metrics,
+                             symbol, depth, budget, limit, include_related, directory, search)
+            if self.generic:
+                self.authorize(verify, candidates)
+            return result
 
-        return _answer(self.web, operation, run)
+        return _answer(self, operation, run)
 
 
-def _answer(web, operation, run):
+def _answer(port, operation, run):
     answer = _execute(operation, run)
-    if web:
+    if port.generic:
+        answer["schema_version"] = GENERIC_RESPONSE
+    elif port.web:
         from .registry import WEB_RESPONSE
         answer["schema_version"] = WEB_RESPONSE
     return answer
@@ -118,6 +168,8 @@ def _answer(web, operation, run):
 class CodeMapBuilder(ABC):
     effects: tuple[str, ...] = ()
     web = False
+    generic = False
+    uses_provider = False
 
     def __init__(self, access: Access):
         self.access = access
@@ -128,7 +180,11 @@ class CodeMapBuilder(ABC):
         self.access.require("verify", operation)
         if operation == "update":
             self.access.require("read")
-        if self.effects != ("read", "write_index"):
+        expected = ("read", "write_index")
+        if self.generic and self.uses_provider:
+            self.access.require("provider")
+            expected += ("provider",)
+        if self.effects != expected:
             raise MapError("effects_unknown", 2)
 
     @abstractmethod
@@ -141,15 +197,15 @@ class CodeMapBuilder(ABC):
                 raise MapError("confirmation_required", 2)
             return self._write(operation)
 
-        return _answer(self.web, operation, run)
+        return _answer(self, operation, run)
 
 
 def suggest(reader: CodeMapReader, symbol: str) -> dict:
-    """L'agent peut se rabattre sur une lecture directe autorisée en cas d'échec."""
+    """Proposer un ensemble de lecture sans accès direct implicite aux sources."""
     def run():
         reader.authorize()
         return reader.query("workset", symbol=symbol)
-    return _execute("workset", run)
+    return _answer(reader, "workset", run) if reader.generic else _execute("workset", run)
 
 
 def hypothesis(left: CodeMapReader, origin: str, right: CodeMapReader, destination: str) -> dict:
@@ -170,4 +226,5 @@ def hypothesis(left: CodeMapReader, origin: str, right: CodeMapReader, destinati
         right.authorize()
         return response("hypothesis") | {"results": dict(origin=ends[0], destination=ends[1],
                                                        certainty="declared")}
-    return _execute("hypothesis", run)
+    return (_answer(left if left.generic else right, "hypothesis", run)
+            if left.generic or right.generic else _execute("hypothesis", run))
