@@ -6,6 +6,9 @@ n’installe aucun agent ou profil et n’écoute sur aucun port. La fermeture d
 l’entrée termine le processus. Aucune configuration de client n’est requise
 pour la recette.
 
+Le [mode multi-projets F18](workspace.md#service-mcp) dispose d’un lancement
+distinct et d’un catalogue dédié. Ce qui suit concerne une carte individuelle.
+
 ## Préparer puis lancer
 
 Depuis le dossier contenant la wheel Orkyna, utiliser Python 3.11 ou 3.12

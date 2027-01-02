@@ -47,6 +47,7 @@ SAMPLE = {
 }
 PROFILES = {"codex": "codex/orkyna-triage.toml", "copilot": "copilot/orkyna-triage.agent.md"}
 PORTABLE = "examples/portable/profiles.toml"
+WORKSPACE = {"examples/workspace/workspace.toml", "examples/workspace/demo.py"}
 DEMOS = ("demo", "recovery_demo")
 PREFIX = "orkyna-0.0.0"
 INFO = PREFIX + ".dist-info/"
@@ -93,6 +94,7 @@ def source_files():
                       "tools/measure_codemap.py", "tools/measure_codemap_web.py",
                       "tests/codemap_web_fixture.py", "tests/mcp_client.py",
                       "tests/codemap_generic_fixture.py", "tools/measure_codemap_generic.py"}
+    names.update(WORKSPACE)
     names.update("tests/fixtures/" + Path(n).name for n in PROFILES.values())
     for pattern in ("src/orkyna/*.py", "src/orkyna/history/*.py", "src/orkyna/memory/*.py",
                     "src/orkyna/workflow/*.py", "src/orkyna/codemap/*.py", "src/orkyna/mcp_server/*.py",
@@ -688,6 +690,68 @@ def install_wheel(venv, cwd, setup, wheel, extras):
     return python, cli
 
 
+def exercise_workspace(work, cwd, env, python, cli, sources, extras):
+    write_files(work, {name: sources[name] for name in WORKSPACE})
+    demo = work / "examples/workspace/demo.py"
+    results = []
+    for options in ((), ("--contract",)):
+        answer = json.loads(run(cwd, env, python, "-I", "-B", demo, "--cli", cli, *options))
+        files = answer["results"]["files"]
+        require(answer["schema_version"] == "orkyna.map.workspace.response/1"
+                and answer["freshness"] == "fresh" and answer["metrics"]["verified"] == 2
+                and [(f["project"], f["path"], f["distance"]) for f in files] == [
+                    ("back", "edge.py", 1), ("front", "edge.py", 2), ("front", "view.py", 3)],
+                "Trajet interprojets F18")
+        edge = files[-1]["proof"][1]
+        require(edge["certainty"] == "declared" and edge.get("contract_status") ==
+                ("matched" if options else None), "Contrat local F18")
+        results.append(files)
+    if "web" in extras or "mcp" in extras:
+        sys.path.insert(0, str(ROOT / "tests"))
+        try:
+            from codemap_web_fixture import FILES, PRICE
+            from mcp_client import session
+        finally:
+            sys.path.pop(0)
+        base = work / "Espace F18"
+        config = base / "workspace.toml"
+        if "web" in extras:
+            (base / "maps").mkdir(parents=True)
+            for name, prefix in (("front", "front/"), ("back", "backend/")):
+                write_files(base / "apps" / name, {p: text.encode() for p, text in FILES.items()
+                                                   if p.startswith(prefix)})
+            model = sources["examples/workspace/workspace.toml"].decode()
+            doc = model.partition('kind = "declared"')[0].replace('extractors = "python"', 'extractors = "web"')
+            config.write_bytes((doc + 'kind = "http"\n').encode())
+            symbol, flags = PRICE, ()
+        else:
+            base.mkdir()
+            run(cwd, env, python, "-I", "-B", "-c", "import runpy,sys; from pathlib import Path; "
+                "runpy.run_path(sys.argv[1])['prepare'](Path(sys.argv[2]), True)", demo, base)
+            symbol, flags = "pricing.compute_total", ("--allow-contracts",)
+        for item in tomllib.loads(config.read_text(encoding="utf-8"))["projects"]:
+            web = ("--with-web",) if "web" in extras and item["extractors"] == "generic" else ()
+            run(cwd, env, cli, "map", "build", "--project", item["id"], "--root", base / item["root"],
+                "--index", base / item["index"], "--extractors", item["extractors"], *web, "--write-index")
+        expected = json.loads(run(cwd, env, cli, "map", "workspace", "workset", "--workspace", config,
+                                  "--project", "back", "--symbol", symbol, "--depth", "8", "--include-related",
+                                  "--verify", *flags, "--json"))["results"]
+        if "web" in extras:
+            last = expected["files"][-1]
+            require(last["path"] == "front/Devis.vue" and last["certainty"] == "hypothesis", "HTTP F18")
+        if "mcp" in extras:
+            command = (cli, "mcp", "serve", "--workspace", config, "--allow-verify", *flags)
+            with session(command, cwd, env, modern=True) as client:
+                actual = client.request("tools/call", name="orkyna_workspace_workset",
+                                        arguments=dict(project="back", symbol=symbol, depth=8,
+                                                       include_related=True, verify=True))
+                require(expected == actual["structuredContent"]["results"], "Parité MCP F18")
+        results.append(expected)
+    require(not list(cwd.iterdir()), "Effet de Map workspace dans le répertoire courant")
+    print(f"{work.name} — espace F18, preuves déclarées et contrat local conformes")
+    return results
+
+
 def exercise_mcp(work, cwd, env, cli, wheel, extras, setup, ctags_bin):
     sys.path.insert(0, str(ROOT / "tests"))
     try:
@@ -801,6 +865,7 @@ def exercise(work, wheel, sources, reports, extras, ctags_bin):
     map_results = exercise_map(work, cwd, cli, env)
     map_results.extend(exercise_generic(work, cwd, python, cli, env, ctags_bin))
     map_results.extend(exercise_web(work, cwd, cli, env, "web" in extras))
+    map_results.extend(exercise_workspace(work, cwd, env, python, cli, sources, extras))
     map_results.extend(exercise_mcp(work, cwd, env, cli, wheel, extras, setup, ctags_bin))
     project = ("--project", "sample")
     direct = (*project, "--reader", "direct")

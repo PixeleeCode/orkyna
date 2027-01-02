@@ -66,12 +66,17 @@ def _valid(op, args, web, generic):
 
 
 class MapTools:
+    operations = OPERATIONS
+
+    def catalog(self):
+        return catalog(self.generic)
+
     def __init__(self, reader: CodeMapReader):
         self.reader = reader
         self.web = reader.web
         self.generic = reader.generic
 
-    def authorize(self, verify, candidates=False):
+    def authorize(self, verify, candidates=False, *, operation=None):
         if self.reader.access.mode != "mentor":
             raise MapError("mode_denied", 2)
         if candidates:

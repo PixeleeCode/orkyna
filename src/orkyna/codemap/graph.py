@@ -7,6 +7,9 @@ from .api import GENERIC_INDEX, MapError
 from .generic import children
 from .registry import WEB_INDEX, language
 
+RELATED = frozenset({"call", "new", "extends", "implements", "trait", "include", "type",
+                     "component", "handler", "template_call", "http"})
+
 
 def _location(item):
     return item["path"], item["line"], item["id"]
@@ -79,6 +82,15 @@ class Graph:
         return sorted((s for s in self.symbols.values()
                        if symbol in (s["name"], _short(s))), key=_location)
 
+    def lookup_table(self):
+        """Même priorité que matches, pour plusieurs recherches sans parcours répétés."""
+        names = {}
+        for key, symbol in self.symbols.items():
+            for name in {symbol["name"], _short(symbol)}:
+                names[name] = None if name in names else key
+        names.update((key, key) for key in self.symbols)
+        return names
+
     def traverse(self, origin, depth, budget, limits):
         """Remonter uniquement les appels. La preuve reste orientée appelant → appelé."""
         visited = {origin}
@@ -106,8 +118,7 @@ class Graph:
 
     def related(self, origin, depth, budget, limits):
         """Deux parcours orientés. Ne jamais repartir dans l'autre sens depuis un voisin."""
-        kinds = {"call", "new", "extends", "implements", "trait", "include", "type",
-                 "component", "handler", "template_call", "http"}
+        kinds = RELATED
         visited = {"incoming": {origin}, "outgoing": {origin}}
         frontier = [(origin, direction, [], False) for direction in visited]
         for distance in range(1, depth + 2):

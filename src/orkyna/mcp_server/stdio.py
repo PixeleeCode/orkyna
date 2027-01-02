@@ -9,7 +9,6 @@ from mcp import types
 from ..codemap import MapError
 from ..codemap.api import GENERIC_RESPONSE
 from .projection import failure
-from .tools import OPERATIONS, catalog
 
 LEGACY = "2025-11-25"
 MODERN = "2026-07-28"
@@ -44,7 +43,7 @@ def _tool_result(identifier, version, answer):
                         isError=answer["code"] != 0))
 
 
-def _bounded(identifier, version, answer, web):
+def _bounded(identifier, version, answer, web, refuse=None):
     # Mesurer le message final, y compris les échappements, l'identifiant et le LF.
     while True:
         line = _tool_result(identifier, version, answer)
@@ -56,15 +55,18 @@ def _bounded(identifier, version, answer, web):
         # Conserver au moins la première preuve de chaque parcours et ne jamais
         # raccourcir une chaîne. Les relations directes sont complémentaires.
         for key in ("uncertain", "outgoing", "incoming", "related", "callers", "files", "matches",
-                    "candidates", "directories"):
-            items = answer["uncertain"] if key == "uncertain" else answer["results"].get(key, [])
+                    "candidates", "directories", "unresolved", "links", "nodes"):
+            items = answer.get("uncertain", []) if key == "uncertain" else answer["results"].get(key, [])
             minimum = 0 if key in ("uncertain", "incoming", "outgoing") else 1
             if len(items) > minimum:
                 del items[len(items) // 2:]
                 break
         else:
-            refused = failure(answer["operation"], "response_too_large", web, 1,
-                              generic=answer["schema_version"] == GENERIC_RESPONSE)
+            if refuse:
+                refused = refuse(answer["operation"], "response_too_large", 1)
+            else:
+                refused = failure(answer["operation"], "response_too_large", web, 1,
+                                  generic=answer["schema_version"] == GENERIC_RESPONSE)
             refused.update(truncated=True, limits=["output"])
             return _tool_result(identifier, version, refused)
 
@@ -119,9 +121,10 @@ class _Session:
                     continue
             try:
                 answer = self.tools.call(op, args)
-                line = _bounded(identifier, version, answer, self.tools.web)
+                line = _bounded(identifier, version, answer, self.tools.web, self.tools.failure)
                 if answer["allowed"]:
-                    self.tools.authorize(args.get("verify", False), args.get("candidates", False))
+                    self.tools.authorize(args.get("verify", False), args.get("candidates", False),
+                                         operation=op)
             except MapError as error:
                 line = _tool_result(identifier, version,
                                     self.tools.failure(op, error.reason, error.code))
@@ -187,9 +190,9 @@ class _Session:
         elif method == "ping":
             result = {}
         elif method == "tools/list":
-            result = dict(tools=catalog(self.tools.generic))
+            result = dict(tools=self.tools.catalog())
         elif method == "tools/call":
-            op = OPERATIONS.get(request.params.name)
+            op = self.tools.operations.get(request.params.name)
             if not op:
                 return _error(identifier, types.INVALID_PARAMS, "Unknown tool")
             if params.keys() - {"name", "arguments", "_meta"}:

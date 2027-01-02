@@ -40,7 +40,7 @@ class Access:
     def require(self, *operations: str) -> None:
         for op in operations:
             if (self.mode not in ("mentor", "local")
-                    or op not in ("read", "verify", "search", "provider", *WRITES)
+                    or op not in ("read", "verify", "search", "contract", "provider", *WRITES)
                     or (self.mode == "mentor" and op in (*WRITES, "provider"))):
                 raise MapError("mode_denied", 2)
             if (op not in self.grants or op in self.denied
@@ -112,6 +112,10 @@ class CodeMapReader(ABC):
     def _load(self, verify: bool, search=None) -> tuple[dict, str, dict]:
         """Instantané validé, fraîcheur et compteurs de la requête."""
         ...
+
+    def workspace_view(self, verify: bool, contracts: frozenset[str]):
+        """Capacité facultative. Fournir une MapView indépendante, sans corps de source."""
+        raise MapError("workspace_unsupported", 2)
 
     def query(self, operation: str, *, symbol: str | None = None, verify=False,
               depth=3, budget=1000, limit=10, include_related=False,

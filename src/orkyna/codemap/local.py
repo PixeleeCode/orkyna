@@ -43,17 +43,68 @@ def _matches(snapshot, position, files, exclusions):
             == {p: (size, digest) for p, (size, digest, _) in files.items()})
 
 
-def _verify(scope, observer, snapshot, metrics, search=None, guard=None):
+def _verify(scope, observer, snapshot, metrics, collector=None, guard=None):
     identity, _ = locations(scope)
     if identity != snapshot["scope"]["declared"]:
         raise MapError("scope_mismatch", 2)
     files, excluded = inventory(scope, identity["exclude"], metrics)
     if not _matches(snapshot, _position(scope, identity, observer), files, excluded):
         return False
-    if search is not None:
+    if collector is not None:
         guard()
-        search.collect(snapshot, files)
+        collector.collect(snapshot, files)
     return True
+
+
+def _workspace_view(reader, verify, contracts, *, memory=False):
+    from .workspace_config import file_stamp
+    from .workspace_facts import Contracts, HttpFacts, MapView
+
+    scope = reader.access.scope
+
+    def authorize():
+        reader.authorize(verify)
+        if reader.access.scope != scope:
+            raise MapError("scope_mismatch", 2)
+        if contracts:
+            if not verify:
+                raise MapError("invalid_request", 2)
+            reader.access.require("contract")
+
+    authorize()
+    with _local_errors():
+        identity, parent = locations(scope)
+        if not memory:
+            try:
+                stamp = file_stamp(scope.index)
+            except FileNotFoundError:
+                raise MapError("index_missing") from None
+        snapshot, _, metrics = reader._load(False)
+        metrics["index_bytes"] = 0 if memory else stamp[2]
+        documents = Contracts(contracts)
+        if verify:
+            authorize()
+            if not _verify(scope, reader.observer, snapshot, metrics,
+                           documents if contracts else None, authorize):
+                raise MapError("stale")
+
+    def check():
+        authorize()
+        with _local_errors():
+            actual, folder = locations(scope)
+            if (actual != identity or not os.path.samestat(folder, parent)
+                    or actual != snapshot["scope"]["declared"]):
+                raise MapError("scope_mismatch", 2)
+            if memory:
+                if reader._snapshot != snapshot:
+                    raise MapError("index_changed")
+            elif file_stamp(scope.index) != stamp:
+                raise MapError("index_changed")
+            if verify and _position(scope, identity, reader.observer) != snapshot["scope"]:
+                raise MapError("stale")
+
+    return MapView(snapshot, "fresh" if verify else "unchecked", metrics, check,
+                   HttpFacts.from_snapshot(snapshot), documents.operations)
 
 
 class LocalReader(CodeMapReader):
@@ -86,6 +137,9 @@ class LocalReader(CodeMapReader):
                 freshness = "fresh" if fresh else "stale"
             return snapshot, freshness, metrics
 
+    def workspace_view(self, verify, contracts):
+        return _workspace_view(self, verify, contracts)
+
     def freeze(self):
         self.authorize()
         snapshot, _, _ = self._load(False)
@@ -96,6 +150,9 @@ class LocalReader(CodeMapReader):
 
 class MemoryReader(CodeMapReader):
     effects = ("read",)
+
+    def workspace_view(self, verify, contracts):
+        return _workspace_view(self, verify, contracts, memory=True)
 
     def __init__(self, access: Access, raw: bytes, observer: Observer = observe, *, versions=None,
                  extractors=None):

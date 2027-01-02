@@ -1,0 +1,21 @@
+schema_version = "orkyna.map.workspace/1"
+
+[[projects]]
+id = "front"
+root = "apps/front"
+index = "maps/front.json"
+extractors = "generic"
+
+[[projects]]
+id = "back"
+root = "apps/back"
+index = "maps/back.json"
+extractors = "python"
+
+[[links]]
+id = "totals"
+from_project = "front"
+to_project = "back"
+kind = "declared"
+source = "edge.get_total"
+target = "edge.get_total"

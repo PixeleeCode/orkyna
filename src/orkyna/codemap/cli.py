@@ -19,6 +19,8 @@ def main(argv):
 
     parser = Parser(prog="orkyna map", allow_abbrev=False)
     commands = parser.add_subparsers(dest="action", required=True)
+    from . import workspace_cli
+    workspace_cli.register(commands)
     for action in (*WRITES, *READS):
         command = commands.add_parser(action, allow_abbrev=False)
         for name in ("project", "root", "index"):
@@ -49,6 +51,8 @@ def main(argv):
             command.add_argument("--budget", type=int, default=1000)
     try:
         args = parser.parse_args(argv)
+        if args.action == "workspace":
+            return workspace_cli.run(args)
         if args.extractors != "generic" and any(getattr(args, name, None) is not None
                                                 for name in ("directory", "ctags_bin")):
             parser.error("Option réservée au mode generic.")
@@ -56,6 +60,8 @@ def main(argv):
                                              or getattr(args, "candidates", False)):
             parser.error("Option réservée au mode generic.")
     except argparse.ArgumentError:
+        if argv and argv[0] == "workspace":
+            return workspace_cli.invalid(argv[1] if len(argv) > 1 else "workspace")
         action = argv[0] if argv and argv[0] in (*READS, *WRITES) else "map"
         answer = response(action, "invalid_arguments", 2)
         if ("--extractors=web" in argv or any(k == "--extractors" and value == "web"

@@ -23,6 +23,7 @@ include docs/contracts/doctor.md docs/contracts/history.md docs/contracts/memory
 include docs/contracts/profiles.md docs/contracts/reading.md docs/contracts/recovery.md
 include docs/contracts/v1.md docs/contracts/workflow.md
 include docs/contracts/codemap.md docs/contracts/mcp.md
+include docs/contracts/workspace.md examples/workspace/workspace.toml examples/workspace/demo.py
 include tests/mcp_client.py
 include tests/offline.py tests/codemap_fixture.py tools/measure_codemap.py
 include tests/codemap_web_fixture.py tools/measure_codemap_web.py

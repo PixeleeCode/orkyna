@@ -381,6 +381,26 @@ Python de `apply_rate` reste identifiable. Le [contrat F17](docs/contracts/codem
 explique les droits, les niveaux de preuve et l’enrichissement facultatif
 par le web ou un binaire Universal Ctags explicitement autorisé.
 
+### Suivre un changement du backend jusqu’à l’écran
+
+Depuis les sources, cette démonstration construit deux cartes temporaires
+et renvoie les fichiers à relire si le calcul du prix change.
+
+```sh
+PYTHONPATH="$PWD/src" python3 -B examples/workspace/demo.py --measure
+PYTHONPATH="$PWD/src" python3 -B examples/workspace/demo.py --contract
+```
+
+Depuis `back/pricing.py`, le parcours atteint `back/edge.py`, puis
+`front/edge.py` et `front/view.py`. Les deux fichiers `edge.py` portent le
+même identifiant local. Le projet les distingue. La deuxième commande vérifie
+aussi l’opération déclarée dans un contrat OpenAPI local.
+
+Pour ses propres cartes, adapter le [manifeste](examples/workspace/workspace.toml)
+hors des sources. Le [guide multi-projets](docs/contracts/workspace.md) détaille
+les autorisations, les hypothèses HTTP, le parcours inverse et le serveur MCP.
+Sans ce manifeste, chaque carte reste utilisable séparément.
+
 ### Interroger une carte depuis un agent
 
 Avec la wheel locale et les dépendances préparées dans `wheels/`, installer
