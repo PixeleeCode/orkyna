@@ -1,0 +1,30 @@
+schema_version = "orkyna.workflow/1"
+id = "shipping-review"
+mode = "collaborative"
+max_parallel = 2
+max_launches = 3
+budget = 5
+distinct_actors = true
+
+[[tasks]]
+id = "inspect"
+role = "review"
+operation = "workspace.read"
+targets = ["source"]
+depends = []
+criterion = "series"
+problem = "shipping"
+cycle = "review"
+
+[[tasks]]
+id = "tests"
+role = "test"
+operation = "workspace.read"
+targets = ["policy"]
+depends = []
+criterion = "series"
+
+[summary]
+kind = "compare_series"
+actual = "inspect"
+expected = "tests"

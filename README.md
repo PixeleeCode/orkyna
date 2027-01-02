@@ -93,6 +93,30 @@ Le rendu ne copie aucune procédure et ne configure aucun client. Le
 [contrat des compétences v3](docs/contracts/skills.md) décrit le format
 `SKILL.md`, l'API Python, les contrôles d'accès et les essais natifs.
 
+## Confier deux lectures à un coordinateur
+
+Depuis les sources ou le sdist, choisir une fois le parcours
+[`shipping-review`](examples/workflow/workflow.toml). Avec Orkyna installé,
+ces commandes ne nécessitent ni modèle, ni compte, ni serveur MCP.
+
+```sh
+cd examples/workflow
+orkyna workflow plan --workflow workflow.toml --profiles profiles.toml --json
+orkyna workflow simulate --workflow workflow.toml --profiles profiles.toml --fixture simulation.json
+python3 -B local.py
+```
+
+Le plan montre les dépendances sans lancer d’agent. La simulation rejoue des
+retours préparés. Le [pilote local](examples/workflow/local.py) fait réellement
+lire deux textes fictifs en mémoire à deux fonctions Python indépendantes.
+Pour 49, 50 et 51, elles proposent trois tests. À 50, le code implique des
+frais de 5 et la règle prévoit 0. Le bilan est complet avec un écart de 5.
+Aucun test applicatif exécuté, aucun correctif appliqué.
+
+Le [contrat F16](docs/contracts/orchestration.md) décrit les mandats, la
+reprise en mémoire et l’injection d’un transport. Ces essais ne qualifient
+aucun client connecté.
+
 ## Vérifier une modification d’agent
 
 ### Le bon rôle a-t-il lu le bon fichier ?
@@ -633,7 +657,9 @@ Chacune construit une carte de la boutique fictive, la consulte dans
 d’autres processus, vérifie le refus Mentor et l’actualise. Elle retire
 ensuite la carte avant de rejouer le parcours F08. Elle vérifie aussi le
 rendu v2 du même TOML renommé dans deux dossiers indépendants. Le
-`sdist` fournit les exemples portables v2 et v3 et les jeux d’évaluation F14 et F15.
+`sdist` fournit les exemples portables v2 et v3, les jeux d’évaluation F14 et F15
+et le parcours F16. Les deux installations vérifient les lectures locales,
+les 15 variantes de simulation, les budgets et les dépendances.
 Les deux installations rejouent les bilans et comparaisons v1 et v2 hors des sources.
 La wheel et `sample` conservent
 uniquement les ressources du projet de triage.
@@ -716,6 +742,7 @@ Avec `PYTHONPATH=src` seul, utiliser directement le projet de la racine.
 | CI Linux | Matrice 3.11 et 3.12 | Socle, `web`, `mcp`, `web,mcp`, `skills` et les trois extensions ensemble. |
 | [Compétences v3](docs/contracts/skills.md) | Découverte, activation et ressource explicite | Lecture locale avec PyYAML 6.0.3. Vérifier la découverte et les droits dans chaque session native. |
 | [Évaluation F14 et F15](docs/contracts/evaluation.md) | CLI `eval run/compare/probe`, API Python, schémas v1 et v2 | Notation hors ligne. Codes 0 succès, 1 échec, 2 entrée invalide, 3 incomplet ou non comparable. Essais connectés distincts. |
+| [Orchestration F16](docs/contracts/orchestration.md) | CLI `workflow plan/simulate`, API Python, contrats v1 | Une ou deux délégations en lecture seule. Exécution locale injectée et simulation hors ligne. |
 | CLI | `orkyna` et `python3 -m orkyna`, `sample`, `doctor`, `inspect-issue`, `triage`, `render` | Installations locales, code 0 en cas de succès, 2 pour un refus, 1 pour une dérive de `render --check`. |
 | [Projet](docs/contracts/v1.md) et [lecture](docs/contracts/reading.md) | TOML J0 sans version ou v1, direct historique ou avec ID, enveloppe historique ou v2 | Tests sur fichiers synthétiques. Le catalogue local de `sample` associe `T1` à `Bug`. |
 | [Profils v1](docs/contracts/profiles.md) et [v2](docs/contracts/portable.md) | Triage v1 ou rôles autonomes v2, Codex TOML et Copilot `.agent.md` | Témoins F02 et lots vérifiés. Codex a découvert les trois rôles v2 et délégué à chacun. Seule la conception des tests a abouti. [Essais Copilot et confinement à vérifier](docs/contracts/portable.md#relevé-du-1er-janvier-2027). |

@@ -244,8 +244,25 @@ class Attempt:
         return self.result.status
 
 
+class History:
+    """Vue minimale commune aux contrôles F06 et aux groupes de lectures."""
+
+    scope: Scope
+    facts: tuple[Fact, ...]
+    attempts: tuple[Attempt, ...]
+
+    def cycles(self, problem: str, kind: str) -> int:
+        return sum(a.task.problem == problem and a.task.cycle == kind for a in self.attempts)
+
+    def inputs(self, task: Task) -> tuple[Fact, ...]:
+        return tuple(f for f in self.facts if f.resource in task.inputs)
+
+    def costs(self) -> list[int | None]:
+        return [a.result.cost if a.result else None for a in self.attempts]
+
+
 @dataclass(frozen=True)
-class State:
+class State(History):
     plan: Plan
     scope: Scope
     facts: tuple[Fact, ...]
@@ -270,13 +287,6 @@ class State:
                     or (not attempt.closed and index != len(self.attempts) - 1)):
                 raise ValueError("invalid_history")
             seen.add(attempt.id)
-
-    def cycles(self, problem: str, kind: str) -> int:
-        return sum(a.task.problem == problem and a.task.cycle == kind for a in self.attempts)
-
-    def inputs(self, task: Task) -> tuple[Fact, ...]:
-        names = task.inputs
-        return tuple(f for f in self.facts if f.resource in names)
 
     @property
     def pending(self) -> Attempt | None:

@@ -3,11 +3,11 @@
 from datetime import datetime
 
 from .. import policy
-from .events import Authorization, Decision, State
+from .events import Authorization, Decision, History
 from .model import Capabilities, Context, Mandate, Offer, Task
 
 
-def session_error(state: State, context: Context, caps: Capabilities) -> str | None:
+def session_error(state: History, context: Context, caps: Capabilities) -> str | None:
     scope = state.scope
     if scope != context.scope:
         return "scope_changed"
@@ -53,7 +53,7 @@ def _policy(task: Task, context: Context, caps: Capabilities) -> str | None:
     return None
 
 
-def _mandate(task: Task, state: State, context: Context, now: datetime) -> Mandate | str:
+def _mandate(task: Task, state: History, context: Context, now: datetime) -> Mandate | str:
     reason = "mandate_required"
     for grant in sorted(context.mandates, key=lambda g: g.id):
         if (grant.scope != state.scope or grant.resources != task.resources
@@ -77,7 +77,7 @@ def _mandate(task: Task, state: State, context: Context, now: datetime) -> Manda
     return reason
 
 
-def offers(task: Task, state: State, context: Context, caps: Capabilities,
+def offers(task: Task, state: History, context: Context, caps: Capabilities,
            current: Offer | None = None) -> list[Offer]:
     excluded = {a.authorization.offer.actor for a in state.attempts
                 if a.task.id in task.distinct_from}
@@ -107,7 +107,7 @@ def offers(task: Task, state: State, context: Context, caps: Capabilities,
     return sorted(choices, key=lambda offer: (not offer.local, offer.actor))
 
 
-def authorize(task: Task, state: State, context: Context, caps: Capabilities,
+def authorize(task: Task, state: History, context: Context, caps: Capabilities,
               now: datetime, parents: tuple[str, ...], current: Offer | None = None) -> Decision:
     """Pour une tentative en vol, examiner exclusivement l'exécutant d'origine."""
 
@@ -136,7 +136,7 @@ def authorize(task: Task, state: State, context: Context, caps: Capabilities,
         if task.cycle and state.cycles(task.problem, task.cycle) >= 2:
             return refuse(task.cycle + "_limit", f"Arbitrage humain requis pour {task.problem}.")
         if context.budget is not None:
-            spent = [a.result.cost if a.result else None for a in state.attempts]
+            spent = state.costs()
             if None in spent or all(o.cost_bound is None for o in choices):
                 return refuse("cost_unknown", "Fournir les coûts mesurés et une borne de coût.")
             choices = [o for o in choices if o.cost_bound is not None

@@ -1,0 +1,16 @@
+{
+  "case": "T104",
+  "version": "0.180.0",
+  "model": null,
+  "expires": null,
+  "bounds": [
+    1,
+    1
+  ],
+  "zero_overage": {
+    "maximum": 0,
+    "control": null,
+    "verified": false
+  },
+  "approved": false
+}

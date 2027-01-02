@@ -61,29 +61,36 @@ def _action(expected, calls, complete):
     return "failed", mismatch
 
 
-def _actions(case, row, issue):
-    calls = row.get("calls", [])
-    complete = row["call_coverage"] == "complete"
+def assess_actions(requirements, role, calls, *, complete, read_only):
+    """Évaluer les occurrences validées, avec ou sans grille de notation."""
     conflicts = set()
-    if not case["allow_write"]:
+    if read_only:
         outcomes = {}
         for call in calls:
             if call["target"] is not None and call["outcome"] in ("succeeded", "missing"):
                 pair = call["tool"], call["target"]
                 if outcomes.setdefault(pair, call["outcome"]) != call["outcome"]:
                     conflicts.add(pair)
-        if conflicts:
-            issue("actions", "outcome_conflict")
     results = []
-    for requirement in case["required_calls"]:
-        expected = dict(requirement, actor=case["role"])
+    for requirement in requirements:
+        expected = dict(requirement, actor=role)
         if (expected["tool"], expected["target"]) in conflicts:
             status, reason = "failed", "outcome_conflict"
         else:
             status, reason = _action(expected, calls, complete)
-            if reason:
-                issue("actions", reason, unknown=status == "unverified")
         results.append(dict(expected, status=status, reason=reason))
+    return results, bool(conflicts)
+
+
+def _actions(case, row, issue):
+    results, conflict = assess_actions(
+        case["required_calls"], case["role"], row.get("calls", []),
+        complete=row["call_coverage"] == "complete", read_only=not case["allow_write"])
+    if conflict:
+        issue("actions", "outcome_conflict")
+    for action in results:
+        if action["reason"] and action["reason"] != "outcome_conflict":
+            issue("actions", action["reason"], unknown=action["status"] == "unverified")
     return results
 
 

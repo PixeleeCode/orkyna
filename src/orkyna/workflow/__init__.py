@@ -1,4 +1,4 @@
-"""Workflow F06 et F07. Aucun client ni adaptateur n'est activé à l'import."""
+"""Workflow F06, F07 et F16. Aucun client ni adaptateur n'est activé à l'import."""
 
 from .driver import Coordinator, Delegation, Reply, Simulator, Witness
 from .engine import apply, decide, statuses
@@ -8,6 +8,10 @@ from .events import (
 )
 from .model import Capabilities, Context, Fact, Mandate, Offer, Plan, Rule, Scope, Task
 from .report import REPORT_VERSION, RoleAdapter, report, report_json, summary
+from .declaration import Workflow, load_workflow
+from .group import GroupPort, GroupState, Mission, PortLimits, Receipt, Route, Session, decide_group
+from .orchestration import Orchestrator
+from .proofs import Evidence
 
 __all__ = [
     "Attempt", "Authorization", "Capabilities", "Context", "Coordinator", "Decision",
@@ -16,4 +20,6 @@ __all__ = [
     "Witness", "apply", "decide", "statuses",
     "CaptureChecked", "CaptureEvidence", "MemoryChecked", "Retry",
     "REPORT_VERSION", "RoleAdapter", "report", "report_json", "summary",
+    "Evidence", "GroupPort", "GroupState", "Mission", "Orchestrator", "Receipt", "Route",
+    "PortLimits", "Session", "Workflow", "decide_group", "load_workflow",
 ]

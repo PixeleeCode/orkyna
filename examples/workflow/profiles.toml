@@ -1,0 +1,22 @@
+schema_version = 2
+
+[rules]
+scope = "Utilise uniquement la lecture autorisée de ta cible. Aucune commande, aucun changement, aucune délégation. Si un fait manque, signale-le."
+
+[roles.review]
+description = "Déduire les frais du code fourni."
+mission = "Lis le calcul désigné comme source et déduis les frais pour 49, 50 et 51 sans exécuter le code."
+rules = ["scope"]
+tools = ["workspace.read"]
+permissions = ["read"]
+mode = "collaborative"
+result = "Retourne un objet JSON avec inputs, values et executed. Les deux premiers champs sont des tableaux d’entiers. executed indique si des tests ont été exécutés."
+
+[roles.test]
+description = "Proposer des tests à partir du contrat fonctionnel."
+mission = "Lis la règle désignée comme policy. Propose les frais attendus pour 49, 50 et 51. Ne lance aucun test."
+rules = ["scope"]
+tools = ["workspace.read"]
+permissions = ["read"]
+mode = "collaborative"
+result = "Retourne un objet JSON avec inputs, values et executed. Les deux premiers champs sont des tableaux d’entiers. executed indique si des tests ont été exécutés."

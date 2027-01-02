@@ -1,4 +1,4 @@
-"""Recette F08 à F15 hors ligne, avec setuptools préinstallé."""
+"""Recette F08 à F16 hors ligne, avec setuptools préinstallé."""
 
 import argparse
 from configparser import ConfigParser
@@ -7,6 +7,7 @@ from email.parser import BytesParser
 import json
 import os
 from pathlib import Path, PurePosixPath
+import runpy
 import stat
 import subprocess
 import sys
@@ -29,6 +30,10 @@ EVALS = {"examples/evals/" + name for name in (
 )}
 PROOF = {"examples/evals/proof/" + name for name in (
     "suite.toml", "samples.py", "clients.py", "t89.py", "t89_read.pl",
+)}
+WORKFLOW = {"examples/workflow/" + name for name in (
+    "profiles.toml", "workflow.toml", "simulation.json", "suite.toml", "local.py", "clients.py", "scenarios.py",
+    "prepare.py", "transport.cjs", "transport.test.cjs", "bridge.py", "isolate.sh", "windows.py",
 )}
 SKILLS_DEMO = {"examples/skills-demo/" + path for path in (
     "profiles.toml", "shipping.py", "skills/review-threshold/SKILL.md",
@@ -82,7 +87,7 @@ def run(cwd, env, *args, code=0, reason=None):
 
 
 def source_files():
-    names = SAMPLE | SKILLS_DEMO | EVALS | PROOF | {PORTABLE, "LICENSE", "README.md", "pyproject.toml", "MANIFEST.in",
+    names = SAMPLE | SKILLS_DEMO | EVALS | PROOF | WORKFLOW | {PORTABLE, "LICENSE", "README.md", "pyproject.toml", "MANIFEST.in",
                       "tools/check_distribution.py", "docs/architecture/caa.md",
                       "docs/provenance.md", "tests/offline.py", "tests/codemap_fixture.py",
                       "tools/measure_codemap.py", "tools/measure_codemap_web.py",
@@ -433,6 +438,79 @@ def exercise_proof(work, python, cli, sources):
     return results
 
 
+def exercise_workflow(work, python, cli, sources, skills):
+    parent = work / "parcours"
+    cwd = parent / "atelier"
+    initial = {Path(n).name: sources[n] for n in WORKFLOW}
+    write_files(cwd, initial)
+    env = environment(parent)
+    guard = parent / "garde"
+    write_files(guard, {"sitecustomize.py": sources["tests/offline.py"]})
+    env["PYTHONPATH"] = str(guard)
+    args = ("--profiles", "profiles.toml", "--workflow", "workflow.toml")
+    preview = json.loads(run(cwd, env, cli, "workflow", "plan", *args, "--json"))
+    require(preview["layers"] == [["inspect", "tests"]] and preview["launches"] == 0
+            and preview["runtime_verified"] is False, "Préparation F16")
+    kits = json.loads(run(cwd, env, python, "-B", "prepare.py", "--check"))
+    require(kits["status"] == "not_run" and kits["launches"] == 0 and kits["runtime_verified"] is False
+            and set(kits["sha256"]) == {"T104-codex.zip", "T105-copilot.zip"}, "Recettes clients F16")
+    if skills:
+        profiles = initial["profiles.toml"].decode().replace("schema_version = 2", "schema_version = 3")
+        profiles = profiles.replace("[roles.review]", '[roles.review]\nrequired_skills = ["review-threshold"]')
+        header = "skills/review-threshold/SKILL.md"
+        write_files(cwd, {"v3.toml": profiles.encode(), header: sources["examples/skills-demo/" + header]})
+        v3 = json.loads(run(cwd, env, cli, "workflow", "plan", "--profiles", "v3.toml",
+                            "--workflow", "workflow.toml", "--skills-root", "skills", "--json"))
+        require(v3["tasks"][0]["skills_available"] == ["review-threshold"]
+                and not v3["tasks"][0]["skills_active"] and not v3["tasks"][1]["skills_available"],
+                "Découverte v3 par rôle F16")
+    local = json.loads(run(cwd, env, python, "-B", "local.py"))
+    diff = [dict(input=50, actual=5, expected=0)]
+    require(local["peak_in_flight"] == 2 and local["summary"]["differences"] == diff
+            and local["verdict"] == "COMPLETE", "Lectures simultanées F16")
+    results = [preview, local, kits]
+    base = json.loads(initial["simulation.json"])
+    scenarios = runpy.run_path(str(cwd / "scenarios.py"))["scenarios"]
+    codes = {"COMPLETE": 0, "FAILED": 1, "POLICY_FAILURE": 1, "BLOCKED": 3, "INCOMPLETE": 3}
+
+    def replay(data, verdict, launches, peak):
+        fixture = json.dumps(data).encode()
+        (cwd / "fixture.json").write_bytes(fixture)
+        before = tree(cwd)
+        report = json.loads(run(cwd, env, cli, "workflow", "simulate", *args, "--fixture",
+                                "fixture.json", "--json", code=codes[verdict]))
+        require((report["verdict"], report["launches"], report["peak_in_flight"]) == (verdict, launches, peak)
+                and report["origin"] == "simulation" and report["runtime_verified"] is False, "Bilan F16")
+        require(report["summary"] == (local["summary"] if verdict == "COMPLETE" else None), "Synthèse F16")
+        require(tree(cwd) == before, "Écriture par workflow")
+        results.append(report)
+        return report
+
+    for label, data, verdict, launches, peak in scenarios(base):
+        report = replay(data, verdict, launches, peak)
+        if verdict == "COMPLETE":
+            expected = ["tests", "inspect"] if label == "nominal" else ["inspect", "tests"]
+            require(report["return_order"] == expected and report["cost"] == 5, "Ordre et coût F16")
+    plan = initial["workflow.toml"].decode().replace("\r\n", "\n")
+    (cwd / "workflow.toml").write_text(plan.replace("budget = 5", "budget = 4"), encoding="utf-8")
+    require(replay(base, "BLOCKED", 1, 1)["cost"] == 3, "Budget épuisé F16")
+    cheaper = json.loads(initial["simulation.json"])
+    cheaper["replies"]["inspect"]["cost"] = 2
+    require(replay(cheaper, "COMPLETE", 2, 1)["cost"] == 4, "Réservation F16")
+    chain = plan.replace('targets = ["policy"]\ndepends = []', 'targets = ["policy"]\ndepends = ["inspect"]')
+    (cwd / "workflow.toml").write_text(chain, encoding="utf-8")
+    require(replay(base, "COMPLETE", 2, 1)["return_order"] == ["inspect", "tests"], "Dépendance F16")
+    for invalid in (chain.replace("depends = []", 'depends = ["tests"]'),
+                    plan.replace("max_parallel = 2", "max_parallel = 0"),
+                    plan.replace('role = "test"', 'role = "unknown"'),
+                    plan.replace("workspace.read", "workspace.edit")):
+        (cwd / "workflow.toml").write_text(invalid, encoding="utf-8")
+        run(cwd, env, cli, "workflow", "plan", *args, "--json", code=2, reason="invalid_input")
+    require(not list(Path(env["HOME"]).iterdir()), "Écriture dans le profil F16")
+    print(f"{work.name} — F16, deux lecteurs, 15 variantes, deux budgets, chaîne et cycle conformes")
+    return results
+
+
 def exercise_map(work, cwd, cli, env):
     # Seul le processus de recette importe la fabrique. La CLI installée n'a pas de PYTHONPATH.
     sys.path.insert(0, str(ROOT / "tests"))
@@ -627,7 +705,7 @@ def exercise(work, wheel, sources, reports, extras):
     help_text = run(cwd, env, cli, "--help")
     require(all(command in help_text for command in
                 (b"sample", b"doctor", b"inspect-issue", b"triage", b"render", b"skills", b"map",
-                 b"mcp", b"eval")), "Aide incomplète")
+                 b"mcp", b"eval", b"workflow")), "Aide incomplète")
     require(help_text == run(cwd, env, python, "-I", "-B", "-X", "utf8", "-m", "orkyna", "--help"),
             "Interfaces CLI différentes")
     map_results = exercise_map(work, cwd, cli, env)
@@ -657,6 +735,7 @@ def exercise(work, wheel, sources, reports, extras):
     results = [help_text, map_results, exercise_portable(work, cli, sources),
                exercise_evaluation(work, python, cli, sources),
                exercise_proof(work, python, cli, sources),
+               exercise_workflow(work, python, cli, sources, "skills" in extras),
                exercise_skills(work, python, cli, sources, "skills" in extras)]
     for reader in ("direct", "envelope"):
         args = (*project, "--reader", reader)
@@ -733,6 +812,7 @@ def main():
             "examples/portable/local.toml", "examples/portable/profils/local.agent.md",
             "examples/skills-demo/skills/prive/SKILL.md", "examples/skills-demo/skills/review-threshold/.env",
             "examples/evals/private.json", "examples/evals/proof/private.py",
+            "examples/workflow/private.py", "examples/workflow/session.json",
             "src/orkyna/evaluation/trace.jsonl",
             "examples/sample/local.json", "examples/sample/config.py", "examples/sample/base.sqlite",
             "tests/fixtures/local.toml", "catalog/roles/local.py", "examples/sample/jeton.txt",

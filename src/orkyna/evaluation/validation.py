@@ -52,21 +52,21 @@ def unique(values, validate=identifier):
     require(len(values) == len(set(values)), "duplicate_item")
 
 
-def bounded(value, depth=0):
+def bounded(value, depth=0, *, signed=False):
     """Limiter aussi les tables de faits imbriquées et les valeurs TOML non JSON."""
     require(depth <= 12, "depth_limit")
     if type(value) is dict:
         require(len(value) <= MAX_ITEMS, "collection_limit")
         for key, child in value.items():
             require(type(key) is str and 0 < len(key) <= 128 and key.isprintable(), "invalid_key")
-            bounded(child, depth + 1)
+            bounded(child, depth + 1, signed=signed)
     elif type(value) is list:
         for child in items(value, MAX_TRIALS if depth == 1 else MAX_ITEMS):
-            bounded(child, depth + 1)
+            bounded(child, depth + 1, signed=signed)
     elif type(value) is str:
         require(len(value.encode("utf-8")) <= 16384, "string_limit")
     elif type(value) is int:
-        number(value)
+        number(value, -MAX_NUMBER if signed else 0)
     elif type(value) is float:
         require(math.isfinite(value) and 0 <= value <= MAX_NUMBER, "invalid_number")
     else:

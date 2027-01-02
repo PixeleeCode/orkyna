@@ -100,11 +100,11 @@ def _case(case, v2):
             number(case[key])
 
 
-def _decode(content, parser):
+def _decode(content, parser, *, signed=False):
     try:
         require(type(content) is bytes and len(content) <= MAX_BYTES, "size_limit")
         data = parser(content.decode("utf-8"))
-        bounded(data)
+        bounded(data, signed=signed)
         return data
     except InvalidEvaluation:
         raise

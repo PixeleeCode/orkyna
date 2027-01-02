@@ -11,6 +11,9 @@ de reprise. Il décrit le rapport versionné, la vérification des effets et
 les conditions d’une nouvelle tentative. Le JSON F06 conserve ses statuts
 historiques et ses octets de référence.
 
+Pour déléguer jusqu’à deux lectures simultanées, voir le [pilote F16](orchestration.md).
+Il conserve un état de groupe distinct de `State`.
+
 ## Trois parcours hors ligne
 
 Depuis la racine, avec Python 3.11 ou supérieur et un shell POSIX, lancer

@@ -1,0 +1,16 @@
+{
+  "case": "T105",
+  "version": "1.151.1",
+  "model": null,
+  "expires": null,
+  "bounds": [
+    1,
+    1
+  ],
+  "zero_overage": {
+    "maximum": 0,
+    "control": null,
+    "verified": false
+  },
+  "approved": false
+}

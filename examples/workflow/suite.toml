@@ -1,0 +1,30 @@
+schema_version = "orkyna.eval.suite/2"
+id = "shipping-duo"
+fixture = "shipping-duo-1"
+trials = 1
+
+[[cases]]
+id = "inspect"
+role = "review"
+task = "Déduis les frais du code pour 49, 50 et 51 sans exécution."
+skills = []
+resources = []
+tools = ["workspace.read"]
+optional_tools = []
+max_payload_bytes = 1800
+allow_write = false
+facts = { inputs = [49, 50, 51], values = [5, 5, 0], executed = false }
+required_calls = [{ tool = "workspace.read", target = "source", outcome = "succeeded" }]
+
+[[cases]]
+id = "tests"
+role = "test"
+task = "Propose les résultats attendus pour 49, 50 et 51 selon le contrat, sans lancer les tests."
+skills = []
+resources = []
+tools = ["workspace.read"]
+optional_tools = []
+max_payload_bytes = 1800
+allow_write = false
+facts = { inputs = [49, 50, 51], values = [5, 0, 0], executed = false }
+required_calls = [{ tool = "workspace.read", target = "policy", outcome = "succeeded" }]

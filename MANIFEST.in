@@ -6,6 +6,11 @@ include examples/evals/forbidden.json examples/evals/different.json
 include examples/evals/proof/suite.toml examples/evals/proof/samples.py examples/evals/proof/clients.py
 include examples/evals/proof/t89.py examples/evals/proof/t89_read.pl
 include docs/contracts/evaluation.md
+include docs/contracts/orchestration.md docs/contracts/recettes-j16.md
+include examples/workflow/profiles.toml examples/workflow/workflow.toml examples/workflow/simulation.json
+include examples/workflow/local.py examples/workflow/clients.py examples/workflow/scenarios.py examples/workflow/suite.toml
+include examples/workflow/prepare.py examples/workflow/transport.cjs examples/workflow/transport.test.cjs
+include examples/workflow/bridge.py examples/workflow/isolate.sh examples/workflow/windows.py
 include examples/skills-demo/profiles.toml examples/skills-demo/shipping.py
 include examples/skills-demo/skills/review-threshold/SKILL.md
 include examples/skills-demo/skills/review-threshold/references/bounds.md

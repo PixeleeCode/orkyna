@@ -6,6 +6,9 @@ annoncé, ce qui a été constaté et ce qui justifie encore la décision.
 La [réconciliation](../../src/orkyna/workflow/recovery.py) porte sur une
 tentative déjà envoyée. Seul `Coordinator.dispatch` appelle le port.
 
+Le [contrat F16](orchestration.md) décrit la reprise des groupes de lectures
+avec réservations partagées. Ce pilote possède son propre rapport.
+
 ## Recette hors ligne
 
 Depuis la racine, avec Python 3.11 ou supérieur dans un shell POSIX, lancer

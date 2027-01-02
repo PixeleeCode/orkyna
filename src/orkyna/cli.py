@@ -205,6 +205,9 @@ def _render_command(argv: list[str]) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "workflow":
+        from .workflow.cli import main as workflow_main
+        return workflow_main(argv[1:])
     if argv and argv[0] == "eval":
         from .evaluation.cli import main as eval_main
         return eval_main(argv[1:])
@@ -230,6 +233,7 @@ def main(argv: list[str] | None = None) -> int:
             command.add_argument("--key", required=True)
     commands.add_parser("render", help="Construire ou vérifier des profils v1, v2 ou v3.")
     commands.add_parser("skills", help="Découvrir ou lire une compétence d’un rôle v3.")
+    commands.add_parser("workflow", help="Inspecter ou simuler des délégations en lecture seule.")
     commands.add_parser("eval", help="Évaluer des observations, comparer deux lots ou mesurer un rendu.")
     sample = commands.add_parser("sample", allow_abbrev=False,
                                  help="Créer le projet fictif dans un nouveau dossier.")

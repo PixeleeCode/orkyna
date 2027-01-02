@@ -5,9 +5,10 @@ from .contracts import Suite, validate_calls
 from .validation import MAX_ITEMS, alias, fields, identifier, items, require
 
 
-def target_index(suite: Suite, targets):
+def target_index(suite: Suite | None, targets):
     """Vérifier toute la table alias → clé isolée avant le premier essai."""
-    require(suite.v2 and type(targets) is dict and len(targets) <= MAX_ITEMS, "invalid_targets")
+    require((suite is None or suite.v2) and type(targets) is dict
+            and len(targets) <= MAX_ITEMS, "invalid_targets")
     index = {}
     names, entries = set(), set()
     for name, entry in targets.items():
@@ -18,12 +19,13 @@ def target_index(suite: Suite, targets):
         names.add(name.casefold())
         entries.add(entry.casefold())
         index[entry] = name
-    require(all(action["target"] in targets for case in suite.cases
-                for action in case["required_calls"]), "unknown_target")
+    if suite is not None:
+        require(all(action["target"] in targets for case in suite.cases
+                    for action in case["required_calls"]), "unknown_target")
     return index
 
 
-def project_calls(suite: Suite, events: list[dict], *, targets: dict[str, str], session: str,
+def project_calls(suite: Suite | None, events: list[dict], *, targets: dict[str, str], session: str,
                   trial_id: str, delegation: str | None, parent_role: str | None = None,
                   coverage: str) -> dict:
     """Projeter les constats filtrés de l'hôte pour un essai, jamais du texte d'agent.
